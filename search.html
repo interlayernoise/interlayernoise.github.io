@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>이베이(미·영) · 도어조 통합 검색 (PC)</title>
+<style>
+  :root {
+    --bg: #f6f5f1;
+    --surface: #ffffff;
+    --surface-2: #efede7;
+    --ink: #181816;
+    --muted: #6b6a64;
+    --line: #e2dfd7;
+    --us: #1d4ed8;
+    --us-bg: #eff6ff;
+    --uk: #b91c1c;
+    --uk-bg: #fef2f2;
+    --dz: #c2410c;
+    --dz-bg: #fff7ed;
+    --accent: #181816;
+    --accent-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121211;
+      --surface: #1c1c1a;
+      --surface-2: #262623;
+      --ink: #f3f2ee;
+      --muted: #9e9c94;
+      --line: #2e2e2a;
+      --us: #60a5fa;
+      --us-bg: rgba(59, 130, 246, 0.14);
+      --uk: #f87171;
+      --uk-bg: rgba(239, 68, 68, 0.14);
+      --dz: #fb923c;
+      --dz-bg: rgba(249, 115, 22, 0.14);
+      --accent: #f3f2ee;
+      --accent-ink: #121211;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 48px 16px;
+  }
+  .wrap { width: 100%; max-width: 620px; }
+  header {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  h1 { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.02em; }
+  .sub { font-size: 12px; color: var(--muted); font-family: monospace; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 14px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+  }
+  .search-row { display: flex; gap: 8px; }
+  .search-input {
+    flex: 1; height: 48px; padding: 0 14px;
+    border-radius: 12px; border: 1.5px solid var(--line);
+    background: var(--bg); color: var(--ink);
+    font-size: 16px; font-weight: 500; outline: none;
+  }
+  .search-input:focus { border-color: var(--ink); }
+  .both-btn {
+    height: 48px; padding: 0 18px;
+    border-radius: 12px; border: none;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    white-space: nowrap;
+  }
+  .both-btn:hover { opacity: 0.9; }
+  .group-label {
+    font-size: 11px; font-weight: 700; color: var(--muted);
+    margin: 14px 0 6px;
+  }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill {
+    padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface);
+    color: var(--ink); font-size: 13px; cursor: pointer;
+  }
+  .pill.active {
+    background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
+  }
+  .actions {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 16px;
+  }
+  .site-btn {
+    display: flex; flex-direction: column; padding: 12px 14px;
+    border-radius: 12px; text-decoration: none;
+    border: 1.5px solid transparent;
+  }
+  .site-btn.us { background: var(--us-bg); color: var(--us); border-color: rgba(29,78,216,0.22); }
+  .site-btn.uk { background: var(--uk-bg); color: var(--uk); border-color: rgba(185,28,28,0.22); }
+  .site-btn.dz { background: var(--dz-bg); color: var(--dz); border-color: rgba(194,65,12,0.22); }
+  .site-top { font-size: 14px; font-weight: 700; }
+  .site-domain { font-size: 12px; font-family: monospace; opacity: 0.85; margin-top: 2px; }
+  .tip { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 9px;
+    border: 1px solid var(--line); background: var(--bg);
+    font-size: 13px; cursor: pointer;
+  }
+  .chip .del { color: var(--muted); font-size: 14px; padding-left: 2px; }
+
+  /* 상단 페이지 전환 탭 */
+  .page-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .page-tab {
+    display: inline-flex; align-items: center; height: 36px; padding: 0 14px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+    color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none;
+    white-space: nowrap;
+  }
+  .page-tab:hover { opacity: 0.85; }
+  .page-tab.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="page-nav" aria-label="도구 전환">
+    <a class="page-tab" href="./">매입 모델 25종</a>
+    <a class="page-tab active" href="./search.html" aria-current="page">직접 검색어 입력</a>
+  </nav>
+  <header>
+    <h1>이베이 · 도어조 통합 검색</h1>
+    <span class="sub">Enter → 3탭 동시 오픈</span>
+  </header>
+
+  <section class="card">
+    <form id="searchForm" class="search-row">
+      <input id="q" class="search-input" type="text" placeholder="모델명 입력 후 Enter (예: Pentax Optio P80)" autofocus autocomplete="off">
+      <button class="both-btn" type="submit">🇺🇸+🇬🇧+🇯🇵 다 열기</button>
+    </form>
+
+    <div class="group-label">구매 방식</div>
+    <div class="pills" id="buyPills">
+      <button type="button" class="pill active" data-val="all">전체</button>
+      <button type="button" class="pill" data-val="bin">즉시구매 (Buy It Now)</button>
+      <button type="button" class="pill" data-val="auc">경매 (Auction)</button>
+    </div>
+
+    <div class="group-label">정렬 · 상태</div>
+    <div class="pills" id="sortPills">
+      <button type="button" class="pill active" data-val="best">추천순</button>
+      <button type="button" class="pill" data-val="low">낮은 가격+배송비순</button>
+      <button type="button" class="pill" data-val="new">최신 등록순</button>
+      <button type="button" class="pill" data-val="end">마감 임박순</button>
+    </div>
+    <div class="pills" id="condPills" style="margin-top:6px;">
+      <button type="button" class="pill active" data-val="all">상태 전체</button>
+      <button type="button" class="pill" data-val="used">중고 (Used)</button>
+      <button type="button" class="pill" data-val="parts">부품/고장 (For parts)</button>
+    </div>
+
+    <div class="actions">
+      <a id="usLink" class="site-btn us" href="https://www.ebay.com" target="_blank" rel="noopener">
+        <span class="site-top">🇺🇸 미국 이베이</span>
+        <span class="site-domain">ebay.com · US Only</span>
+      </a>
+      <a id="ukLink" class="site-btn uk" href="https://www.ebay.co.uk" target="_blank" rel="noopener">
+        <span class="site-top">🇬🇧 영국 이베이</span>
+        <span class="site-domain">ebay.co.uk · UK Only</span>
+      </a>
+      <a id="dzLink" class="site-btn dz" href="https://www.doorzo.com/ko" target="_blank" rel="noopener">
+        <span class="site-top">🇯🇵 도어조</span>
+        <span class="site-domain">doorzo.com/ko</span>
+      </a>
+    </div>
+    <div class="tip">처음 한 번만 크롬 주소창 오른쪽 팝업 차단 아이콘에서 <b>항상 허용</b>을 눌러 두시면, 이후엔 Enter 한 번에 3탭이 동시에 열립니다. (구매방식·정렬·상태 필터는 이베이에만 적용돼요)</div>
+  </section>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <b style="font-size:14px;">최근 검색 모델</b>
+      <button id="resetHist" type="button" class="pill" style="padding:4px 9px;font-size:11px;">초기화</button>
+    </div>
+    <div class="chip-list" id="chipList"></div>
+  </section>
+</div>
+
+<script>
+const DEFAULT_MODELS = [
+  "Pentax Optio P80",
+  "Nikon Coolpix S550",
+  "Casio EX-Z1050",
+  "Kodak EasyShare C140",
+  "Pentax Optio 60",
+  "Fujifilm FinePix F10"
+];
+const KEY_HIST = "ebay_pc_hist";
+const KEY_BUY = "ebay_pc_buy";
+const KEY_SORT = "ebay_pc_sort";
+const KEY_COND = "ebay_pc_cond";
+
+const qEl = document.getElementById("q");
+const usLink = document.getElementById("usLink");
+const ukLink = document.getElementById("ukLink");
+const dzLink = document.getElementById("dzLink");
+const chipList = document.getElementById("chipList");
+
+const state = {
+  buy: localStorage.getItem(KEY_BUY) || "all",
+  sort: localStorage.getItem(KEY_SORT) || "best",
+  cond: localStorage.getItem(KEY_COND) || "all"
+};
+
+function getHistory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY_HIST) || "null");
+    return Array.isArray(raw) && raw.length ? raw : [...DEFAULT_MODELS];
+  } catch { return [...DEFAULT_MODELS]; }
+}
+function saveHistory(arr) {
+  localStorage.setItem(KEY_HIST, JSON.stringify(arr.slice(0, 18)));
+}
+function addHistory(q) {
+  const clean = q.trim();
+  if (!clean) return;
+  saveHistory([clean, ...getHistory().filter(x => x.toLowerCase() !== clean.toLowerCase())]);
+  renderChips();
+}
+
+function buildUrl(domain, query) {
+  const p = new URLSearchParams();
+  p.set("_nkw", query.trim());
+  p.set("LH_PrefLoc", "1");
+  if (state.buy === "bin") p.set("LH_BIN", "1");
+  if (state.buy === "auc") p.set("LH_Auction", "1");
+  if (state.sort === "low") p.set("_sop", "15");
+  if (state.sort === "new") p.set("_sop", "10");
+  if (state.sort === "end") p.set("_sop", "1");
+  if (state.cond === "used") p.set("LH_ItemCondition", "3000");
+  if (state.cond === "parts") p.set("LH_ItemCondition", "7000");
+  return `https://www.${domain}/sch/i.html?${p.toString()}`;
+}
+
+function buildDoorzoUrl(query) {
+  return `https://www.doorzo.com/ko/search?keywords=${encodeURIComponent(query.trim())}`;
+}
+
+function syncLinks() {
+  const v = qEl.value.trim();
+  usLink.href = v ? buildUrl("ebay.com", v) : "https://www.ebay.com";
+  ukLink.href = v ? buildUrl("ebay.co.uk", v) : "https://www.ebay.co.uk";
+  dzLink.href = v ? buildDoorzoUrl(v) : "https://www.doorzo.com/ko";
+}
+
+function wirePills(id, key, storeKey) {
+  const el = document.getElementById(id);
+  const paint = () => el.querySelectorAll(".pill").forEach(b => b.classList.toggle("active", b.dataset.val === state[key]));
+  paint();
+  el.addEventListener("click", (e) => {
+    const btn = e.target.closest(".pill");
+    if (!btn) return;
+    state[key] = btn.dataset.val;
+    localStorage.setItem(storeKey, state[key]);
+    paint();
+    syncLinks();
+  });
+}
+
+function renderChips() {
+  chipList.innerHTML = "";
+  getHistory().forEach(item => {
+    const div = document.createElement("div");
+    div.className = "chip";
+    const span = document.createElement("span");
+    span.textContent = item;
+    span.onclick = () => { qEl.value = item; syncLinks(); qEl.focus(); };
+    const del = document.createElement("span");
+    del.className = "del";
+    del.textContent = "×";
+    del.onclick = (e) => {
+      e.stopPropagation();
+      saveHistory(getHistory().filter(x => x !== item));
+      renderChips();
+    };
+    div.appendChild(span);
+    div.appendChild(del);
+    chipList.appendChild(div);
+  });
+}
+
+document.getElementById("searchForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = qEl.value.trim();
+  if (!v) return;
+  addHistory(v);
+  window.open(buildUrl("ebay.com", v), "_blank");
+  window.open(buildUrl("ebay.co.uk", v), "_blank");
+  window.open(buildDoorzoUrl(v), "_blank");
+});
+
+qEl.addEventListener("input", syncLinks);
+[usLink, ukLink, dzLink].forEach(a => a.addEventListener("click", () => { if (qEl.value.trim()) addHistory(qEl.value); }));
+document.getElementById("resetHist").addEventListener("click", () => { saveHistory([...DEFAULT_MODELS]); renderChips(); });
+
+wirePills("buyPills", "buy", KEY_BUY);
+wirePills("sortPills", "sort", KEY_SORT);
+wirePills("condPills", "cond", KEY_COND);
+syncLinks();
+renderChips();
+</script>
+</body>
+</html>

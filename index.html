@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>일상망상 매입 모델 통합 검색 (PC 크롬용)</title>
+<style>
+  :root {
+    --ground: #F6F7F9;
+    --card: #FFFFFF;
+    --fill: #F1F3F5;
+    --text: #111214;
+    --quiet: #6B7078;
+    --key: #111214;
+    --on-key: #FFFFFF;
+    --line: #E5E7EB;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #101114;
+      --card: #1B1D22;
+      --fill: rgb(255 255 255 / .08);
+      --text: #F4F5F7;
+      --quiet: #B6BAC4;
+      --key: #F4F5F7;
+      --on-key: #111214;
+      --line: #2C2F36;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--text);
+    font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+    padding: 28px 24px 48px;
+  }
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .top-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .count-info {
+    font-size: 13px;
+    color: var(--quiet);
+  }
+  .tip {
+    font-size: 13px;
+    color: var(--quiet);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+  }
+  .tip strong { color: var(--text); }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .filter-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: none;
+    background: var(--card);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chip.active {
+    background: var(--key);
+    color: var(--on-key);
+  }
+  .search-box {
+    height: 36px;
+    width: 220px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .model-card {
+    background: var(--card);
+    border-radius: 18px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .model-card.hidden { display: none; }
+  .model-title {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .model-alias {
+    font-size: 12px;
+    color: var(--quiet);
+    margin-top: 2px;
+  }
+  .model-note {
+    font-size: 13px;
+    color: var(--text);
+    margin-top: 6px;
+  }
+  .open-all-btn {
+    height: 42px;
+    border-radius: 12px;
+    border: none;
+    background: var(--key);
+    color: var(--on-key);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .open-all-btn:hover { opacity: 0.9; }
+  .open-all-btn:active { transform: scale(0.98); }
+  .link-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .site-link {
+    height: 34px;
+    border-radius: 10px;
+    background: var(--fill);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .site-link:hover { opacity: 0.85; }
+
+  /* 상단 페이지 전환 탭 */
+  .page-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .page-tab {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .page-tab:hover { opacity: 0.85; }
+  .page-tab.active {
+    background: var(--key);
+    color: var(--on-key);
+    border-color: var(--key);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="page-nav" aria-label="도구 전환">
+    <a class="page-tab active" href="./" aria-current="page">매입 모델 25종</a>
+    <a class="page-tab" href="./search.html">직접 검색어 입력</a>
+  </nav>
+  <div class="top-row">
+    <h1>일상망상 매입 모델 통합 검색</h1>
+    <span class="count-info" id="countInfo">25종</span>
+  </div>
+  <div class="tip">
+    크롬에서 처음 <strong>3개 사이트 한 번에 열기</strong>를 누를 때 주소창 오른쪽에 '팝업 차단'이 뜨면 <strong>항상 허용</strong>을 선택해 주세요. 그다음부터는 한 번에 3개 탭이 바로 열립니다.
+  </div>
+
+  <div class="controls">
+    <div class="filter-strip" id="filters">
+      <button class="chip active" type="button" data-cat="all">전체 (25)</button>
+      <button class="chip" type="button" data-cat="wish">위시템 TOP</button>
+      <button class="chip" type="button" data-cat="steady">스테디셀러</button>
+      <button class="chip" type="button" data-cat="cam">캠코더·입문</button>
+      <button class="chip" type="button" data-cat="special">셀럽·특수</button>
+    </div>
+    <input class="search-box" id="quickFilter" type="search" placeholder="모델 빠른 찾기...">
+  </div>
+
+  <div class="grid" id="grid">
+    <article class="model-card" data-cat="wish" data-search="캐논 IXUS 70 SD1000 · IXY DIGITAL 10 위시템 1위 (누계 86건 · 최근 12건)">
+      <div class="model-info">
+        <div class="model-title">캐논 IXUS 70</div>
+        <div class="model-alias">SD1000 · IXY DIGITAL 10</div>
+        <div class="model-note">위시템 1위 (누계 86건 · 최근 12건)</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Canon+PowerShot+SD1000&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Canon+IXUS+70&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Canon%20IXY%20DIGITAL%2010">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Canon+PowerShot+SD1000&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Canon+IXUS+70&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Canon%20IXY%20DIGITAL%2010" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="wish" data-search="펜탁스 옵티오 60 Pentax Optio 60 위시템 최근 2위 (5건) · 수요 꾸준">
+      <div class="model-info">
+        <div class="model-title">펜탁스 옵티오 60</div>
+        <div class="model-alias">Pentax Optio 60</div>
+        <div class="model-note">위시템 최근 2위 (5건) · 수요 꾸준</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Pentax+Optio+60&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Pentax+Optio+60&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Pentax%20Optio%2060">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Pentax+Optio+60&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Pentax+Optio+60&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Pentax%20Optio%2060" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="wish" data-search="니콘 쿨픽스 P3 / P4 Nikon Coolpix P3 · P4 위시템 누계 2위 (36건)">
+      <div class="model-info">
+        <div class="model-title">니콘 쿨픽스 P3 / P4</div>
+        <div class="model-alias">Nikon Coolpix P3 · P4</div>
+        <div class="model-note">위시템 누계 2위 (36건)</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+P4&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+P4&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20P4">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+P4&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+P4&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20P4" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="wish" data-search="니콘 쿨픽스 S01 Nikon Coolpix S01 누계 23건 · 초소형 인기">
+      <div class="model-info">
+        <div class="model-title">니콘 쿨픽스 S01</div>
+        <div class="model-alias">Nikon Coolpix S01</div>
+        <div class="model-note">누계 23건 · 초소형 인기</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+S01&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+S01&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20S01">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+S01&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+S01&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20S01" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="wish" data-search="캐논 IXUS 850 IS SD800 IS · IXY 900 IS 누계 21건 · 광각 스테디">
+      <div class="model-info">
+        <div class="model-title">캐논 IXUS 850 IS</div>
+        <div class="model-alias">SD800 IS · IXY 900 IS</div>
+        <div class="model-note">누계 21건 · 광각 스테디</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Canon+PowerShot+SD800+IS&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Canon+IXUS+850+IS&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Canon%20IXY%20DIGITAL%20900%20IS">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Canon+PowerShot+SD800+IS&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Canon+IXUS+850+IS&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Canon%20IXY%20DIGITAL%20900%20IS" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="wish" data-search="니콘 쿨픽스 P300 Nikon Coolpix P300 입고 연락 대기 고객 있음">
+      <div class="model-info">
+        <div class="model-title">니콘 쿨픽스 P300</div>
+        <div class="model-alias">Nikon Coolpix P300</div>
+        <div class="model-note">입고 연락 대기 고객 있음</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+P300&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+P300&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20P300">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+P300&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+P300&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20P300" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="wish" data-search="카시오 EX-Z250 Casio Exilim EX-Z250 입고 연락 대기 고객 있음">
+      <div class="model-info">
+        <div class="model-title">카시오 EX-Z250</div>
+        <div class="model-alias">Casio Exilim EX-Z250</div>
+        <div class="model-note">입고 연락 대기 고객 있음</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z250&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z250&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z250">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z250&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z250&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z250" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="카시오 EX-Z80 Casio Exilim EX-Z80 경쟁샵 최다 등장 · 24만 원대">
+      <div class="model-info">
+        <div class="model-title">카시오 EX-Z80</div>
+        <div class="model-alias">Casio Exilim EX-Z80</div>
+        <div class="model-note">경쟁샵 최다 등장 · 24만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z80&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z80&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z80">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z80&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z80&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z80" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="카시오 EX-Z1050 Casio Exilim EX-Z1050 일상망상 주력 · 22만 원대">
+      <div class="model-info">
+        <div class="model-title">카시오 EX-Z1050</div>
+        <div class="model-alias">Casio Exilim EX-Z1050</div>
+        <div class="model-note">일상망상 주력 · 22만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z1050&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z1050&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z1050">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z1050&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z1050&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z1050" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="카시오 EX-Z550 Casio Exilim EX-Z550 최근 매입 · 슬림 고회전">
+      <div class="model-info">
+        <div class="model-title">카시오 EX-Z550</div>
+        <div class="model-alias">Casio Exilim EX-Z550</div>
+        <div class="model-note">최근 매입 · 슬림 고회전</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z550&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z550&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z550">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-Z550&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-Z550&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Casio%20EX-Z550" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="펜탁스 옵티오 P80 Pentax Optio P80 일상망상 주력 · 20만 원대">
+      <div class="model-info">
+        <div class="model-title">펜탁스 옵티오 P80</div>
+        <div class="model-alias">Pentax Optio P80</div>
+        <div class="model-note">일상망상 주력 · 20만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Pentax+Optio+P80&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Pentax+Optio+P80&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Pentax%20Optio%20P80">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Pentax+Optio+P80&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Pentax+Optio+P80&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Pentax%20Optio%20P80" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="니콘 쿨픽스 S550 Nikon Coolpix S550 일상망상 주력 · 20만 원대">
+      <div class="model-info">
+        <div class="model-title">니콘 쿨픽스 S550</div>
+        <div class="model-alias">Nikon Coolpix S550</div>
+        <div class="model-note">일상망상 주력 · 20만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+S550&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+S550&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20S550">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+S550&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+S550&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20S550" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="니콘 쿨픽스 S9 Nikon Coolpix S9 영국 매입 추천 · 12~16만 원대">
+      <div class="model-info">
+        <div class="model-title">니콘 쿨픽스 S9</div>
+        <div class="model-alias">Nikon Coolpix S9</div>
+        <div class="model-note">영국 매입 추천 · 12~16만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+S9&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+S9&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20S9">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+S9&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+S9&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20S9" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="리코 카플리오 R4 Ricoh Caplio R4 17~24만 원대 · 경통 고질병 체크">
+      <div class="model-info">
+        <div class="model-title">리코 카플리오 R4</div>
+        <div class="model-alias">Ricoh Caplio R4</div>
+        <div class="model-note">17~24만 원대 · 경통 고질병 체크</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Ricoh+Caplio+R4&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Ricoh+Caplio+R4&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Ricoh%20Caplio%20R4">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Ricoh+Caplio+R4&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Ricoh+Caplio+R4&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Ricoh%20Caplio%20R4" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="후지 파인픽스 F10 Fujifilm FinePix F10 누계 15건 · 초기 후지 명기">
+      <div class="model-info">
+        <div class="model-title">후지 파인픽스 F10</div>
+        <div class="model-alias">Fujifilm FinePix F10</div>
+        <div class="model-note">누계 15건 · 초기 후지 명기</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Fujifilm+FinePix+F10&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Fujifilm+FinePix+F10&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Fujifilm%20FinePix%20F10">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Fujifilm+FinePix+F10&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Fujifilm+FinePix+F10&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Fujifilm%20FinePix%20F10" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="steady" data-search="후지 파인픽스 A605 / A120 영국 A605 · 글로벌 A120 릴스 3.6만 뷰 검증 · 18만 원대">
+      <div class="model-info">
+        <div class="model-title">후지 파인픽스 A605 / A120</div>
+        <div class="model-alias">영국 A605 · 글로벌 A120</div>
+        <div class="model-note">릴스 3.6만 뷰 검증 · 18만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Fujifilm+FinePix+A120&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Fujifilm+FinePix+A605&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Fujifilm%20FinePix%20A120">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Fujifilm+FinePix+A120&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Fujifilm+FinePix+A605&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Fujifilm%20FinePix%20A120" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="cam" data-search="소니 블로기 MHS-PM5 Sony Bloggie MHS-PM5 최근 위시템 3위 (4건)">
+      <div class="model-info">
+        <div class="model-title">소니 블로기 MHS-PM5</div>
+        <div class="model-alias">Sony Bloggie MHS-PM5</div>
+        <div class="model-note">최근 위시템 3위 (4건)</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Sony+MHS-PM5&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Sony+MHS-PM5&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Sony%20MHS-PM5">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Sony+MHS-PM5&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Sony+MHS-PM5&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Sony%20MHS-PM5" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="cam" data-search="소니 웨비 MHS-PM1 Sony Webbie MHS-PM1 최립우 사용 · 26만 원대">
+      <div class="model-info">
+        <div class="model-title">소니 웨비 MHS-PM1</div>
+        <div class="model-alias">Sony Webbie MHS-PM1</div>
+        <div class="model-note">최립우 사용 · 26만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Sony+MHS-PM1&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Sony+MHS-PM1&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Sony%20MHS-PM1">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Sony+MHS-PM1&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Sony+MHS-PM1&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Sony%20MHS-PM1" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="cam" data-search="헬로키티 포켓 캠코더 Sakar Hello Kitty Camcorder 릴스 인기 · 17만 원대">
+      <div class="model-info">
+        <div class="model-title">헬로키티 포켓 캠코더</div>
+        <div class="model-alias">Sakar Hello Kitty Camcorder</div>
+        <div class="model-note">릴스 인기 · 17만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Hello+Kitty+Camcorder&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Hello+Kitty+Camcorder&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=%E3%83%8F%E3%83%AD%E3%83%BC%E3%82%AD%E3%83%86%E3%82%A3%20%E3%82%AB%E3%83%A1%E3%83%A9">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Hello+Kitty+Camcorder&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Hello+Kitty+Camcorder&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=%E3%83%8F%E3%83%AD%E3%83%BC%E3%82%AD%E3%83%86%E3%82%A3%20%E3%82%AB%E3%83%A1%E3%83%A9" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="cam" data-search="폴라로이드 PDC 3070 Polaroid PDC 3070 최근 매입 · 저가 매입 고마진">
+      <div class="model-info">
+        <div class="model-title">폴라로이드 PDC 3070</div>
+        <div class="model-alias">Polaroid PDC 3070</div>
+        <div class="model-note">최근 매입 · 저가 매입 고마진</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Polaroid+PDC+3070&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Polaroid+PDC+3070&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Polaroid%20PDC%203070">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Polaroid+PDC+3070&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Polaroid+PDC+3070&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Polaroid%20PDC%203070" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="cam" data-search="코닥 이지쉐어 C140 Kodak EasyShare C140 가성비 입문 · 17만 원대">
+      <div class="model-info">
+        <div class="model-title">코닥 이지쉐어 C140</div>
+        <div class="model-alias">Kodak EasyShare C140</div>
+        <div class="model-note">가성비 입문 · 17만 원대</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Kodak+EasyShare+C140&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Kodak+EasyShare+C140&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Kodak%20EasyShare%20C140">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Kodak+EasyShare+C140&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Kodak+EasyShare+C140&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Kodak%20EasyShare%20C140" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="special" data-search="카시오 EX-H15 Casio Exilim EX-H15 츄 사용 모델 · 누계 18건">
+      <div class="model-info">
+        <div class="model-title">카시오 EX-H15</div>
+        <div class="model-alias">Casio Exilim EX-H15</div>
+        <div class="model-note">츄 사용 모델 · 누계 18건</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-H15&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-H15&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Casio%20EX-H15">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-H15&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-H15&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Casio%20EX-H15" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="special" data-search="카시오 EX-ZR1000 Casio EX-ZR 계열 뷰티모드 · 최근 위시템 3건">
+      <div class="model-info">
+        <div class="model-title">카시오 EX-ZR1000</div>
+        <div class="model-alias">Casio EX-ZR 계열</div>
+        <div class="model-note">뷰티모드 · 최근 위시템 3건</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-ZR1000&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-ZR1000&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Casio%20EX-ZR1000">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Casio+EX-ZR1000&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Casio+EX-ZR1000&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Casio%20EX-ZR1000" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="special" data-search="파나소닉 루믹스 LX3 Panasonic Lumix DMC-LX3 루믹스 대표 · 최근 4건">
+      <div class="model-info">
+        <div class="model-title">파나소닉 루믹스 LX3</div>
+        <div class="model-alias">Panasonic Lumix DMC-LX3</div>
+        <div class="model-note">루믹스 대표 · 최근 4건</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Panasonic+Lumix+LX3&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Panasonic+Lumix+LX3&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Panasonic%20Lumix%20LX3">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Panasonic+Lumix+LX3&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Panasonic+Lumix+LX3&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Panasonic%20Lumix%20LX3" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+    <article class="model-card" data-cat="special" data-search="니콘 쿨픽스 AW100 Nikon Coolpix AW100 방수 아웃도어 · 누계 25건">
+      <div class="model-info">
+        <div class="model-title">니콘 쿨픽스 AW100</div>
+        <div class="model-alias">Nikon Coolpix AW100</div>
+        <div class="model-note">방수 아웃도어 · 누계 25건</div>
+      </div>
+      <button class="open-all-btn" type="button" data-urls="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+AW100&LH_PrefLoc=1||https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+AW100&LH_PrefLoc=1||https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20AW100">3개 사이트 한 번에 열기</button>
+      <div class="link-row">
+        <a class="site-link" href="https://www.ebay.com/sch/i.html?_nkw=Nikon+Coolpix+AW100&LH_PrefLoc=1" target="_blank" rel="noopener">🇺🇸 US 이베이</a>
+        <a class="site-link" href="https://www.ebay.co.uk/sch/i.html?_nkw=Nikon+Coolpix+AW100&LH_PrefLoc=1" target="_blank" rel="noopener">🇬🇧 UK 이베이</a>
+        <a class="site-link" href="https://www.doorzo.com/ko/search?keywords=Nikon%20Coolpix%20AW100" target="_blank" rel="noopener">🇯🇵 도어조</a>
+      </div>
+    </article>
+  </div>
+</div>
+
+<script>
+(function() {
+  const cards = Array.from(document.querySelectorAll('.model-card'));
+  const filters = document.getElementById('filters');
+  const countInfo = document.getElementById('countInfo');
+  const quickFilter = document.getElementById('quickFilter');
+  let activeCat = 'all';
+
+  function applyFilter() {
+    const q = quickFilter.value.trim().toLowerCase();
+    let shown = 0;
+    cards.forEach(card => {
+      const catOk = activeCat === 'all' || card.dataset.cat === activeCat;
+      const qOk = !q || card.dataset.search.toLowerCase().includes(q);
+      const show = catOk && qOk;
+      card.classList.toggle('hidden', !show);
+      if (show) shown++;
+    });
+    countInfo.textContent = shown + '종';
+  }
+
+  filters.addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    activeCat = btn.dataset.cat;
+    filters.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c === btn));
+    applyFilter();
+  });
+
+  quickFilter.addEventListener('input', applyFilter);
+
+  document.querySelectorAll('.open-all-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const urls = btn.dataset.urls.split('||');
+      urls.forEach(url => window.open(url, '_blank', 'noopener'));
+    });
+  });
+})();
+</script>
+</body>
+</html>
