@@ -43,6 +43,7 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
     private static final String KEY_CACHE = RefreshService.KEY_CACHE;
     private static final String KEY_RELAY = RefreshService.KEY_RELAY;
     private static final String KEY_ERRORS = RefreshService.KEY_ERRORS;
+    private static final String KEY_LAST_ERROR_DETAIL = RefreshService.KEY_LAST_ERROR_DETAIL;
     private static final String KEY_ATTEMPT = RefreshService.KEY_ATTEMPT;
     private static final String KEY_DEEP_SLEEP = RefreshService.KEY_DEEP_SLEEP;
     private static final String KEY_AUTO_WIFI = RefreshService.KEY_AUTO_WIFI;
@@ -214,11 +215,13 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
         }
 
         TextView info = new TextView(this);
+        String detail = prefs.getString(KEY_LAST_ERROR_DETAIL, "");
         info.setText("30분마다 깨어나 새로고침합니다.\n\n"
                 + "PC 중계 주소를 넣으면 기기 대신 PC가 시세를 받아 옵니다.\n"
                 + "비워 두면 기기에서 직접 https 로 연결합니다.\n\n"
                 + "마지막 시도: " + prefs.getString(KEY_ATTEMPT, "-") + "\n"
-                + "상태: " + state);
+                + "상태: " + state
+                + (detail.length() > 0 ? "\n상세: " + detail : ""));
         info.setTextSize(12);
 
         final CheckBox cbDeepSleep = new CheckBox(this);

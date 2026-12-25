@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Vector;
 import java.util.zip.GZIPInputStream;
 
+import sam.bc.tls.AlertDescription;
 import sam.bc.tls.CertificateRequest;
 import sam.bc.tls.CipherSuite;
 import sam.bc.tls.DefaultTlsClient;
@@ -22,6 +23,8 @@ import sam.bc.tls.ServerName;
 import sam.bc.tls.TlsAuthentication;
 import sam.bc.tls.TlsClientProtocol;
 import sam.bc.tls.TlsCredentials;
+import sam.bc.tls.TlsFatalAlert;
+import sam.bc.tls.TlsFatalAlertReceived;
 import sam.bc.tls.TlsServerCertificate;
 import sam.bc.tls.TlsUtils;
 import sam.bc.tls.crypto.impl.bc.BcTlsCrypto;
@@ -46,11 +49,31 @@ public final class TlsHttpClient {
     public static final String USER_AGENT =
             "Mozilla/5.0 (Linux; U; Android 2.3.3; ko-kr) samDashboard/1.0";
 
-    /** TLS 1.2 cipher suites in preference order (all supported by BC in pure Java). */
-    private static final int[] CIPHER_SUITES = new int[] {
+    /**
+     * TLS 1.2 cipher suites offered FIRST - only the AES-128-GCM-SHA256 suites.
+     *
+     * v1.2 fix: on the 2013 Kyobo sam the AES-128-GCM-SHA256 suites work
+     * (Yahoo = ECDHE-ECDSA-AES128-GCM-SHA256, Upbit/Binance =
+     * ECDHE-RSA-AES128-GCM-SHA256) but AES-256-GCM-SHA384 failed. nginx at
+     * api.alternative.me has server-side cipher preference enabled, so as long
+     * as AES-256-GCM-SHA384 is anywhere in the ClientHello list the server
+     * picks it no matter what order the client uses. Offering ONLY the 128-GCM
+     * suites makes api.alternative.me choose ECDHE-RSA-AES128-GCM-SHA256
+     * (verified with openssl s_client and the sam TLS client).
+     */
+    static final int[] PREFERRED_CIPHER_SUITES = new int[] {
             CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
             CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+    };
+
+    /**
+     * Wider fallback list, tried only when the server rejects every preferred
+     * suite with a TLS alert (e.g. a server that only speaks AES-256/CBC).
+     */
+    static final int[] FALLBACK_CIPHER_SUITES = new int[] {
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
             CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
             CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
             CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384,
@@ -66,6 +89,8 @@ public final class TlsHttpClient {
     private final String host;
     private final int port;
     private final int timeoutMs;
+    private final int[] preferredCipherSuites;
+    private final int[] fallbackCipherSuites;
 
     private Socket socket;
     private TlsClientProtocol protocol;
@@ -77,9 +102,17 @@ public final class TlsHttpClient {
     private int bufLen;
 
     public TlsHttpClient(String host, int port, int timeoutMs) {
+        this(host, port, timeoutMs, PREFERRED_CIPHER_SUITES, FALLBACK_CIPHER_SUITES);
+    }
+
+    /** Tests / callers can override the suite lists (package-private). */
+    TlsHttpClient(String host, int port, int timeoutMs,
+            int[] preferredCipherSuites, int[] fallbackCipherSuites) {
         this.host = host;
         this.port = port;
         this.timeoutMs = timeoutMs;
+        this.preferredCipherSuites = preferredCipherSuites;
+        this.fallbackCipherSuites = fallbackCipherSuites;
     }
 
     public static String getOnce(String url, int timeoutMs) throws IOException {
@@ -160,12 +193,29 @@ public final class TlsHttpClient {
     }
 
     private void connect() throws IOException {
+        try {
+            connectWith(preferredCipherSuites);
+        } catch (IOException e) {
+            if (!isCipherRejection(e)
+                    || fallbackCipherSuites == null
+                    || fallbackCipherSuites.length == 0
+                    || fallbackCipherSuites == preferredCipherSuites) {
+                throw e;
+            }
+            // The server rejected every preferred suite with a TLS alert:
+            // retry once with the wider fallback list.
+            close();
+            connectWith(fallbackCipherSuites);
+        }
+    }
+
+    private void connectWith(int[] cipherSuites) throws IOException {
         Socket s = new Socket();
         try {
             s.connect(new InetSocketAddress(host, port), timeoutMs);
             s.setSoTimeout(timeoutMs);
             TlsClientProtocol p = new TlsClientProtocol(s.getInputStream(), s.getOutputStream());
-            p.connect(new SamTlsClient(host));
+            p.connect(new SamTlsClient(host, cipherSuites));
             socket = s;
             protocol = p;
             in = p.getInputStream();
@@ -180,6 +230,22 @@ public final class TlsHttpClient {
             }
             throw e;
         }
+    }
+
+    /** True when {@code e} is a TLS alert that usually means "no usable cipher suite". */
+    private static boolean isCipherRejection(IOException e) {
+        short d = -1;
+        if (e instanceof TlsFatalAlertReceived) {
+            d = ((TlsFatalAlertReceived) e).getAlertDescription();
+        } else if (e instanceof TlsFatalAlert) {
+            d = ((TlsFatalAlert) e).getAlertDescription();
+        } else {
+            return false;
+        }
+        return d == AlertDescription.handshake_failure
+                || d == AlertDescription.insufficient_security
+                || d == AlertDescription.illegal_parameter
+                || d == AlertDescription.protocol_version;
     }
 
     private String request(String pathAndQuery) throws IOException {
@@ -416,10 +482,12 @@ public final class TlsHttpClient {
      */
     static final class SamTlsClient extends DefaultTlsClient {
         private final String host;
+        private final int[] cipherSuites;
 
-        SamTlsClient(String host) {
+        SamTlsClient(String host, int[] cipherSuites) {
             super(new BcTlsCrypto(new SecureRandom()));
             this.host = host;
+            this.cipherSuites = cipherSuites;
         }
 
         public ProtocolVersion[] getProtocolVersions() {
@@ -427,7 +495,7 @@ public final class TlsHttpClient {
         }
 
         protected int[] getSupportedCipherSuites() {
-            return TlsUtils.getSupportedCipherSuites(getCrypto(), CIPHER_SUITES);
+            return TlsUtils.getSupportedCipherSuites(getCrypto(), cipherSuites);
         }
 
         protected Vector getSNIServerNames() {

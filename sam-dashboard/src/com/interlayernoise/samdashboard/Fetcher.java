@@ -39,6 +39,8 @@ public final class Fetcher {
     public static final String YAHOO_HOST = "query1.finance.yahoo.com";
 
     static final int TIMEOUT_MS = 15000;
+    /** 공포탐욕 (api.alternative.me): far-away server + one retry -> slightly longer timeout. */
+    static final int FNG_TIMEOUT_MS = 20000;
 
     private Fetcher() {
     }
@@ -373,8 +375,31 @@ public final class Fetcher {
         return out;
     }
 
+    /** Fear & Greed: one retry on a transient failure (timeout / TLS alert / server hiccup). */
     public static JSONObject fetchFng() throws Exception {
-        String body = TlsHttpClient.getOnce(FNG_URL, TIMEOUT_MS);
+        Exception first = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                return fetchFngOnce();
+            } catch (Exception e) {
+                if (first == null) {
+                    first = e;
+                }
+                if (attempt == 0) {
+                    try {
+                        Thread.sleep(400L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }
+        throw first;
+    }
+
+    private static JSONObject fetchFngOnce() throws Exception {
+        String body = TlsHttpClient.getOnce(FNG_URL, FNG_TIMEOUT_MS);
         JSONObject root = new JSONObject(body);
         JSONArray data = root.getJSONArray("data");
         if (data.length() == 0) {
@@ -426,23 +451,31 @@ public final class Fetcher {
     /**
      * Fetch everything directly from the device. Existing sections in
      * {@code base} are kept when a source fails; failed source labels are
-     * appended to {@code errors}.
+     * appended to {@code errors}, and (when {@code errorDetails} is not null)
+     * one short "label: Exception: message" line per failed source is appended
+     * to {@code errorDetails} so the user can see the exact reason on the sam.
      */
     public static JSONObject refreshDirect(JSONObject base, List<String> errors) {
+        return refreshDirect(base, errors, null);
+    }
+
+    public static JSONObject refreshDirect(JSONObject base, List<String> errors,
+            List<String> errorDetails) {
         JSONObject merged = JsonUtil.copy(base);
 
         try {
             JsonUtil.merge(merged, fetchWeather());
         } catch (Exception e) {
-            errors.add("날씨");
+            addError(errors, errorDetails, "날씨", e);
         }
         try {
             JsonUtil.merge(merged, fetchAir());
         } catch (Exception e) {
-            errors.add("미세먼지");
+            addError(errors, errorDetails, "미세먼지", e);
         }
 
         boolean fxDone = false;
+        Exception yahooFxError = null;
         TlsHttpClient yahoo = new TlsHttpClient(YAHOO_HOST, 443, TIMEOUT_MS);
         try {
             try {
@@ -450,6 +483,7 @@ public final class Fetcher {
                 fxDone = true;
             } catch (Exception e) {
                 // fall through to floatrates below
+                yahooFxError = e;
             }
             JSONObject stocks = new JSONObject();
             try {
@@ -459,7 +493,7 @@ public final class Fetcher {
                     JsonUtil.putNum(stocks, "kospi_chg", q[1]);
                 }
             } catch (Exception e) {
-                errors.add("코스피");
+                addError(errors, errorDetails, "코스피", e);
             }
             try {
                 double[] q = yahooQuote(yahoo, "^GSPC");
@@ -468,7 +502,7 @@ public final class Fetcher {
                     JsonUtil.putNum(stocks, "sp500_chg", q[1]);
                 }
             } catch (Exception e) {
-                errors.add("S&P 500");
+                addError(errors, errorDetails, "S&P 500", e);
             }
             if (stocks.length() > 0) {
                 try {
@@ -488,23 +522,57 @@ public final class Fetcher {
                 JsonUtil.merge(merged, fetchFloatratesFx());
             } catch (Exception e) {
                 errors.add("환율");
+                if (errorDetails != null) {
+                    String detail = "환율: " + describeError(e);
+                    if (yahooFxError != null) {
+                        detail += " (Yahoo: " + describeError(yahooFxError) + ")";
+                    }
+                    errorDetails.add(detail);
+                }
             }
         }
         try {
             JsonUtil.merge(merged, fetchUpbit());
         } catch (Exception e) {
-            errors.add("업비트");
+            addError(errors, errorDetails, "업비트", e);
         }
         try {
             JsonUtil.merge(merged, fetchBinance());
         } catch (Exception e) {
-            errors.add("바이낸스");
+            addError(errors, errorDetails, "바이낸스", e);
         }
         try {
             JsonUtil.merge(merged, fetchFng());
         } catch (Exception e) {
-            errors.add("공포탐욕");
+            addError(errors, errorDetails, "공포탐욕", e);
         }
         return merged;
+    }
+
+    static void addError(List<String> errors, List<String> errorDetails, String label, Exception e) {
+        errors.add(label);
+        if (errorDetails != null) {
+            errorDetails.add(label + ": " + describeError(e));
+        }
+    }
+
+    /** Short single-line "ExceptionSimpleName: message" for the settings dialog. */
+    static String describeError(Exception e) {
+        if (e == null) {
+            return "";
+        }
+        String name = e.getClass().getSimpleName();
+        if (name == null || name.length() == 0) {
+            name = e.getClass().getName();
+        }
+        String msg = e.getMessage();
+        if (msg == null) {
+            msg = "";
+        }
+        msg = msg.replace('\r', ' ').replace('\n', ' ').trim();
+        if (msg.length() > 120) {
+            msg = msg.substring(0, 120) + "...";
+        }
+        return msg.length() == 0 ? name : name + ": " + msg;
     }
 }

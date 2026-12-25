@@ -5,6 +5,8 @@
 
 미리보기: [`docs/preview-portrait-v6.png`](docs/preview-portrait-v6.png) (758×1024 세로 v6 디자인)
 
+현재 버전: **v1.2** (`versionCode 3`) — v1.1 실기에서 유일하게 실패한 `공포탐욕`을 고쳤습니다: TLS 암호군 AES-128-GCM-SHA256 우선 제시(+ 필요한 경우에만 넓은 폴백), 20초 타임아웃·1회 재시도, 설정 창에 실패 `상세:` 표시.
+
 ## 화면 구성 (세로 v6)
 
 | 영역 | 내용 |
@@ -34,7 +36,7 @@
 | 코스피 / S&P 500 | Yahoo Finance (`^KS11`, `^GSPC`) | HTTPS (TLS 1.2) |
 | 업비트 BTC | `https://api.upbit.com/v1/ticker?markets=KRW-BTC` | HTTPS (TLS 1.2) |
 | 바이낸스 BTC | `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT` | HTTPS (TLS 1.2) |
-| 공포·탐욕 | `https://api.alternative.me/fng/?limit=2` | HTTPS (TLS 1.2) |
+| 공포·탐욕 | `https://api.alternative.me/fng/?limit=2` | HTTPS (TLS 1.2, AES-128-GCM 강제 · 20초 타임아웃 · 1회 재시도) |
 | 환율 대체(폴백) | `http://www.floatrates.com/daily/usd.json` | 일반 HTTP (Yahoo 실패 시, 등락률 없음) |
 
 Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-alive)** 로 묶어 보냅니다.
@@ -45,6 +47,9 @@ Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-al
 - Android 2.3 시스템(부트 클래스패스)에 들어 있는 낡은 `org.bouncycastle.*` 와 충돌하지 않도록,
   `tools/relocate_bc.py` 가 클래스 패키지를 **`org.bouncycastle` → `sam.bc`** 로 바꿔치기하고 TLS 클라이언트에 필요한 클래스만 남깁니다(1121개, 의존성 누락 0).
 - 인증서 체인 검증은 하지 않습니다(공개 읽기 전용 JSON 조회만 하며, Android 2.3의 시스템 CA 저장소는 오래되어 Let's Encrypt 계열 체인을 신뢰하지 못합니다).
+- **암호군(cipher suite) 정책 (v1.2)**: 먼저 **AES-128-GCM-SHA256 계열 두 개**(`ECDHE-RSA-AES128-GCM-SHA256`, `ECDHE-ECDSA-AES128-GCM-SHA256`)만 제시하고, 서버가 TLS alert(`handshake_failure` 등)로 거절할 때만 넓은 목록(AES-256-GCM·CBC·RSA)으로 한 번 더 시도합니다.
+  - 2013 sam 실기(v1.1)에서 AES-128-GCM-SHA256을 쓰는 Yahoo·업비트·바이낸스는 정상, **`api.alternative.me`만 실패**했는데 이 서버는 TLS 1.2 협상에서 `ECDHE-RSA-AES256-GCM-SHA384`를 고릅니다(서버 쪽 cipher preference가 켜져 있어 클라이언트 제시 순서와 무관하게 AES-256-GCM을 선택). AES-128-GCM만 제시하면 이 서버도 `ECDHE-RSA-AES128-GCM-SHA256`을 받아들입니다(openssl 및 앱 TLS 클라이언트로 확인).
+  - 공포·탐욕 요청은 타임아웃 20초에 **1회 재시도**(400ms 간격)를 더합니다.
 
 ## 폴더 구조
 
@@ -56,14 +61,14 @@ sam-dashboard/
 ├── build.sh                          # aapt + javac + d8 + zipalign + apksigner (Gradle 없음)
 ├── res/                              # 아이콘, 문자열, 테마(Theme.NoTitleBar.Fullscreen, 배경 #F4F3EF)
 ├── src/com/interlayernoise/samdashboard/
-│   ├── DashboardActivity.java        # 화면·설정 창(절전 모드, 와이파이 토글, PC 중계 주소), 캐시 표시, 메뉴
+│   ├── DashboardActivity.java        # 화면·설정 창(절전 모드, 와이파이 토글, PC 중계 주소, 오류 상세), 캐시 표시, 메뉴
 │   ├── RefreshService.java           # IntentService 갱신 워커: PARTIAL_WAKE_LOCK(90초 안전 타임아웃),
-│   │                                 #   와이파이 잠깐 켜기/끄기, Fetcher 실행, 캐시 저장, 30분 알람 체인, 브로드캐스트
+│   │                                 #   와이파이 잠깐 켜기/끄기, Fetcher 실행, 캐시·오류·오류 상세 저장, 30분 알람 체인, 브로드캐스트
 │   ├── RefreshAlarmReceiver.java     # ELAPSED_REALTIME_WAKEUP 알람 수신 + AlarmManager.set 체인 스케줄러
 │   ├── DashboardView.java            # 758×1024 v6 레이아웃을 Canvas로 그리는 커스텀 뷰
 │   ├── DashboardData.java            # 값 파싱 + 모든 표시 문자열 포맷
-│   ├── Fetcher.java                  # 각 API 호출 → 표준 JSON 조각(부분 실패 허용)
-│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트
+│   ├── Fetcher.java                  # 각 API 호출 → 표준 JSON 조각(부분 실패 허용), 실패 사유 문자열
+│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트(AES-128-GCM 우선)
 │   └── JsonUtil.java                 # org.json null-safe 도우미 + 부분 병합(merge)
 ├── tools/relocate_bc.py              # BouncyCastle → sam.bc.* 재패키징 + 클래스 축소
 ├── relay/sam_relay.py                # (선택) PC 중계 서버 — PC가 대신 받아 http://PC:8080/data.json 제공
@@ -163,7 +168,7 @@ bash sam-dashboard/build.sh
 
 - **새로고침**: 헤더 오른쪽 검정 `새로고침` 버튼 탭 (또는 메뉴 버튼 → `지금 새로고침`). 갱신을 즉시 요청하며, `갱신 때만 와이파이 켜기`가 켜져 있고 와이파이가 꺼져 있으면 잠깐 켰다가 받아온 뒤 다시 끕니다.
 - **설정 창**: 헤더 왼쪽 날짜/제목 부분 탭 (또는 메뉴 버튼 → `설정 (절전 · PC 중계)`).
-  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보이고, 아래 두 가지를 켜고 끌 수 있습니다.
+  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보이고, **실패한 항목이 있으면 그 아래 `상세:` 줄에 `공포탐욕: IOException: ...` 처럼 예외 이름과 짧은 메시지가 최대 600자까지 표시됩니다(v1.2).** 아래 두 가지를 켜고 끌 수 있습니다.
   - **`절전 모드 (딥슬립 허용)`** — 기본 켜짐. 켜면 `FLAG_KEEP_SCREEN_ON`을 걸지 않아 화면이 꺼지고, 꺼진 동안에도 30분마다 알람으로 깨어나 갱신합니다. 끄면 화면이 항상 켜진 채로 유지됩니다(sam 펌웨어 기본 화면보호기가 대시보드 위에 덮이는 경우의 대비).
   - **`갱신 때만 와이파이 켜기`** — 기본 켜짐. 갱신할 때만 와이파이를 켰다가 끝나면 끕니다. 끄면 와이파이를 건드리지 않습니다.
 - **PC 중계 주소**: 같은 설정 창의 입력 칸(기존과 동일). 비워 두면 기기에서 직접 https 로 연결합니다.
@@ -210,7 +215,8 @@ python3 sam-dashboard/relay/sam_relay.py            # 기본 포트 8080
 
 ## 알아 둘 점 / 한계
 
-- **실기 검증 전**: 빌드(API 10 `android.jar` 컴파일, DEX 035, v1 서명)와 데스크톱 JVM에서의 TLS·파싱 테스트는 통과했지만, 실제 교보 sam 2013 기기에서의 설치·표시·속도·딥슬립/알람/와이파이 토글 동작은 아직 확인하지 못했습니다.
+- **실기 검증**: v1.1은 2013 교보 sam 실기에서 날씨·미세먼지·4일 예보·환율 4종·코스피·S&P 500·업비트·바이낸스·김프·500일 룰이 모두 정상이고 `공포탐욕`만 실패했습니다. v1.2는 그 원인(서버가 고르는 AES-256-GCM-SHA384)을 피하도록 AES-128-GCM-SHA256만 먼저 제시하는 수정이며, **v1.2 APK의 실기 재확인은 아직 받지 못했습니다.** 만에 하나 `공포탐욕`이 또 실패하면 날짜 부분을 탭해 설정 창의 `상세:` 줄에 찍히는 예외 이름·메시지를 그대로 알려 주세요.
+- **v1.1 실기 결과 없이 고친 부분**: `DashboardView.java`(v6 레이아웃·대비)는 사용자 확인("실제론 잘 보여")에 따라 v1.1과 한 글자도 바꾸지 않았습니다.
 - **딥슬립 모드 참고**: (1) 알람은 앱을 한 번 실행해야 걸리며, 재부팅하면 풀립니다(다시 앱을 열면 `onResume` 에서 자동 재예약). (2) 화면이 꺼진 동안 알람이 갱신해도 E-Ink 화면은 다음에 전원을 켤 때(`onResume`) 새 값으로 그려집니다. (3) sam 펌웨어의 기본 화면보호기/절전 이미지가 대시보드 위에 덮인다면 설정에서 `절전 모드 (딥슬립 허용)`를 끄세요(대신 화면이 계속 켜짐). (4) 와이파이를 켜고 연결되는 데 최대 25초, 전체 갱신에 수십 초가 걸릴 수 있으며 그동안은 `PARTIAL_WAKE_LOCK`(최대 90초)이 CPU 를 깨워 둡니다.
 - 첫 실행 직후 데이터가 들어오기 전에는 `—` 자리표시자가 보입니다. 첫 갱신은 기기 성능에 따라 수십 초 걸릴 수 있습니다(그동안 `불러오는 중…` 표시, 이전 데이터 유지).
 - 인증서 체인 검증을 하지 않습니다(공개 읽기 전용 JSON 전용). 개인 정보나 로그인 정보를 다루지 않습니다.

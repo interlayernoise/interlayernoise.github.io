@@ -42,6 +42,8 @@ public class RefreshService extends IntentService {
     public static final String KEY_CACHE = "cache_json";
     public static final String KEY_RELAY = "relay_url";
     public static final String KEY_ERRORS = "last_errors";
+    /** Short per-source failure reason, shown in the settings dialog (v1.2). */
+    public static final String KEY_LAST_ERROR_DETAIL = "last_error_detail";
     public static final String KEY_ATTEMPT = "last_attempt";
     public static final String KEY_DEEP_SLEEP = "deep_sleep";
     public static final String KEY_AUTO_WIFI = "auto_wifi";
@@ -226,6 +228,7 @@ public class RefreshService extends IntentService {
         }
 
         List<String> errors = new ArrayList<String>();
+        List<String> errorDetails = new ArrayList<String>();
         JSONObject result = base;
 
         String relayUrl = prefs.getString(KEY_RELAY, "").trim();
@@ -240,10 +243,11 @@ public class RefreshService extends IntentService {
                 relayOk = true;
             } catch (Exception e) {
                 errors.add("PC 중계");
+                errorDetails.add("PC 중계: " + Fetcher.describeError(e));
             }
         }
         if (!relayOk) {
-            result = Fetcher.refreshDirect(base, errors);
+            result = Fetcher.refreshDirect(base, errors, errorDetails);
         }
 
         int attempted = relayUrl.length() > 0 ? DIRECT_SOURCES + 1 : DIRECT_SOURCES;
@@ -257,6 +261,11 @@ public class RefreshService extends IntentService {
             errorCode = join(errors, ",");
         }
 
+        String detailText = join(errorDetails, "\n");
+        if (detailText.length() > 600) {
+            detailText = detailText.substring(0, 600) + "...";
+        }
+
         String attemptText = hhmm(System.currentTimeMillis());
         if (anySuccess) {
             try {
@@ -267,11 +276,13 @@ public class RefreshService extends IntentService {
             prefs.edit()
                     .putString(KEY_CACHE, result.toString())
                     .putString(KEY_ERRORS, errorCode)
+                    .putString(KEY_LAST_ERROR_DETAIL, detailText)
                     .putString(KEY_ATTEMPT, attemptText)
                     .commit();
         } else {
             prefs.edit()
                     .putString(KEY_ERRORS, "ALL")
+                    .putString(KEY_LAST_ERROR_DETAIL, detailText)
                     .putString(KEY_ATTEMPT, attemptText)
                     .commit();
         }
