@@ -17,9 +17,11 @@
 | 비트코인 | `김프 ±X.XX%` 배지 · `업비트 BTC / KRW` · `바이낸스 BTC / USDT`(같은 타이포) · `크립토 공포·탐욕 (0~100)` 게이지 + `어제 XX` |
 | 500일 룰 | 기준 `2026-11-28` 업비트 KRW-BTC 종가 `80,795,000원` 대비 `%` · `500일 룰 (+N일째)` · `과거 3·4차 저점: +23~32일 (약 -9.5% · 7,310만 원대)` |
 
-- **15분마다 자동 갱신**(포그라운드일 때 `Handler`), `FLAG_KEEP_SCREEN_ON`으로 화면 유지.
-- **새로고침 버튼**을 누르면 즉시 수동 갱신.
-- **날짜/제목 부분을 탭**(또는 기기의 `메뉴` 버튼 → `PC 중계 주소 설정`)하면 숨겨진 설정 창이 열립니다.
+- **30분마다 자동 갱신** — `AlarmManager`(`ELAPSED_REALTIME_WAKEUP`)로 30분마다 깨어나 `RefreshService`가 갱신합니다. 화면이 꺼진 **딥슬립(절전) 상태에서도** 동작합니다(기본 ON).
+- **절전 모드(딥슬립 허용)** 기본 ON: `FLAG_KEEP_SCREEN_ON`을 걸지 않아 화면이 정상적으로 꺼집니다. 설정에서 끄면 화면을 항상 켜 둡니다(sam 기본 화면보호기가 대시보드 위에 덮이는 경우의 대비책).
+- **갱신 때만 와이파이 켜기** 기본 ON: 갱신할 때만 와이파이를 잠깐 켜서 받아오고, 끝나면 다시 끕니다.
+- **새로고침 버튼**을 누르면 즉시 수동 갱신(같은 `RefreshService` 경로, 와이파이도 잠깐 켰다 꺼짐).
+- **날짜/제목 부분을 탭**(또는 기기의 `메뉴` 버튼 → `설정 (절전 · PC 중계)`)하면 숨겨진 설정 창이 열립니다.
 - 통신이 일부 실패해도 앱이 죽지 않고, 마지막 성공 값을 `SharedPreferences`에 캐시해 두고 헤더에 `일부 오류` · `오프라인 · 이전 값` 같은 작은 상태 문구를 표시합니다.
 
 ## 데이터 출처
@@ -49,10 +51,15 @@ Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-al
 ```
 sam-dashboard/
 ├── AndroidManifest.xml               # package com.interlayernoise.samdashboard, minSdk/targetSdk 10
+│                                     #   권한: INTERNET, WAKE_LOCK, ACCESS_WIFI_STATE,
+│                                     #         CHANGE_WIFI_STATE, ACCESS_NETWORK_STATE
 ├── build.sh                          # aapt + javac + d8 + zipalign + apksigner (Gradle 없음)
 ├── res/                              # 아이콘, 문자열, 테마(Theme.NoTitleBar.Fullscreen, 배경 #F4F3EF)
 ├── src/com/interlayernoise/samdashboard/
-│   ├── DashboardActivity.java        # 15분 자동 갱신, 수동 새로고침, 캐시, PC 중계 설정 창, 메뉴
+│   ├── DashboardActivity.java        # 화면·설정 창(절전 모드, 와이파이 토글, PC 중계 주소), 캐시 표시, 메뉴
+│   ├── RefreshService.java           # IntentService 갱신 워커: PARTIAL_WAKE_LOCK(90초 안전 타임아웃),
+│   │                                 #   와이파이 잠깐 켜기/끄기, Fetcher 실행, 캐시 저장, 30분 알람 체인, 브로드캐스트
+│   ├── RefreshAlarmReceiver.java     # ELAPSED_REALTIME_WAKEUP 알람 수신 + AlarmManager.set 체인 스케줄러
 │   ├── DashboardView.java            # 758×1024 v6 레이아웃을 Canvas로 그리는 커스텀 뷰
 │   ├── DashboardData.java            # 값 파싱 + 모든 표시 문자열 포맷
 │   ├── Fetcher.java                  # 각 API 호출 → 표준 JSON 조각(부분 실패 허용)
@@ -154,10 +161,24 @@ bash sam-dashboard/build.sh
 
 ## 사용법
 
-- **새로고침**: 헤더 오른쪽 검정 `새로고침` 버튼 탭 (또는 메뉴 버튼 → `지금 새로고침`).
-- **PC 중계 설정**: 헤더 왼쪽 날짜/제목 부분 탭 (또는 메뉴 버튼 → `PC 중계 주소 설정`).
-  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보입니다.
-- **자동 갱신**: 앱이 화면에 떠 있는 동안 15분마다 자동으로 다시 받습니다.
+- **새로고침**: 헤더 오른쪽 검정 `새로고침` 버튼 탭 (또는 메뉴 버튼 → `지금 새로고침`). 갱신을 즉시 요청하며, `갱신 때만 와이파이 켜기`가 켜져 있고 와이파이가 꺼져 있으면 잠깐 켰다가 받아온 뒤 다시 끕니다.
+- **설정 창**: 헤더 왼쪽 날짜/제목 부분 탭 (또는 메뉴 버튼 → `설정 (절전 · PC 중계)`).
+  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보이고, 아래 두 가지를 켜고 끌 수 있습니다.
+  - **`절전 모드 (딥슬립 허용)`** — 기본 켜짐. 켜면 `FLAG_KEEP_SCREEN_ON`을 걸지 않아 화면이 꺼지고, 꺼진 동안에도 30분마다 알람으로 깨어나 갱신합니다. 끄면 화면이 항상 켜진 채로 유지됩니다(sam 펌웨어 기본 화면보호기가 대시보드 위에 덮이는 경우의 대비).
+  - **`갱신 때만 와이파이 켜기`** — 기본 켜짐. 갱신할 때만 와이파이를 켰다가 끝나면 끕니다. 끄면 와이파이를 건드리지 않습니다.
+- **PC 중계 주소**: 같은 설정 창의 입력 칸(기존과 동일). 비워 두면 기기에서 직접 https 로 연결합니다.
+- **자동 갱신**: 30분마다 `AlarmManager` 알람이 깨어나 갱신합니다. 갱신이 끝날 때마다 다음 알람을 30분 뒤로 잇습니다.
+
+### 절전 모드(딥슬립) · 30분 자동 갱신 구조 (API 10)
+
+1. `AlarmManager.set(ELAPSED_REALTIME_WAKEUP, now + 30분, PendingIntent)` — `setExact`/`setWindow`/`setAndAllowWhileIdle` 은 API 10 에 없으므로 쓰지 않습니다.
+2. 알람 → `RefreshAlarmReceiver` → `RefreshService`(`IntentService`).
+3. `PARTIAL_WAKE_LOCK` 을 `acquire(90_000)` 로 잡고(안전 타임아웃 90초) `finally` 에서 해제합니다.
+4. `갱신 때만 와이파이 켜기`가 켜져 있으면: 와이파이가 꺼져 있을 때 `setWifiEnabled(true)` 로 켜고, `ConnectivityManager` 로 최대 25초까지 연결을 기다립니다.
+5. `Fetcher` 로 갱신(PC 중계 우선 → 직접 연결) → `SharedPreferences` 캐시·상태 저장 → `ACTION_REFRESHED` 브로드캐스트로 화면 갱신 → 화면이 꺼져 있던 경우 다음에 켤 때(`onResume`) 캐시를 다시 읽어 표시.
+6. `finally`: 와이파이를 다시 끄고(우리가 켰을 때, 또는 절전 모드 + 와이파이 토글이 켜져 있을 때), 다음 알람을 30분 뒤로 걸고, 웨이크 락을 해제합니다.
+
+필요 권한: `INTERNET`, `WAKE_LOCK`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `ACCESS_NETWORK_STATE`.
 
 ### PC 중계 (선택)
 
@@ -189,7 +210,8 @@ python3 sam-dashboard/relay/sam_relay.py            # 기본 포트 8080
 
 ## 알아 둘 점 / 한계
 
-- **실기 검증 전**: 빌드(API 10 `android.jar` 컴파일, DEX 035, v1 서명)와 데스크톱 JVM에서의 TLS·파싱 테스트는 통과했지만, 실제 교보 sam 2013 기기에서의 설치·표시·속도는 아직 확인하지 못했습니다.
+- **실기 검증 전**: 빌드(API 10 `android.jar` 컴파일, DEX 035, v1 서명)와 데스크톱 JVM에서의 TLS·파싱 테스트는 통과했지만, 실제 교보 sam 2013 기기에서의 설치·표시·속도·딥슬립/알람/와이파이 토글 동작은 아직 확인하지 못했습니다.
+- **딥슬립 모드 참고**: (1) 알람은 앱을 한 번 실행해야 걸리며, 재부팅하면 풀립니다(다시 앱을 열면 `onResume` 에서 자동 재예약). (2) 화면이 꺼진 동안 알람이 갱신해도 E-Ink 화면은 다음에 전원을 켤 때(`onResume`) 새 값으로 그려집니다. (3) sam 펌웨어의 기본 화면보호기/절전 이미지가 대시보드 위에 덮인다면 설정에서 `절전 모드 (딥슬립 허용)`를 끄세요(대신 화면이 계속 켜짐). (4) 와이파이를 켜고 연결되는 데 최대 25초, 전체 갱신에 수십 초가 걸릴 수 있으며 그동안은 `PARTIAL_WAKE_LOCK`(최대 90초)이 CPU 를 깨워 둡니다.
 - 첫 실행 직후 데이터가 들어오기 전에는 `—` 자리표시자가 보입니다. 첫 갱신은 기기 성능에 따라 수십 초 걸릴 수 있습니다(그동안 `불러오는 중…` 표시, 이전 데이터 유지).
 - 인증서 체인 검증을 하지 않습니다(공개 읽기 전용 JSON 전용). 개인 정보나 로그인 정보를 다루지 않습니다.
 - 서명 키(`keystore/sam-dashboard.p12`, 비밀번호 `samdashboard`)는 공개된 고정 테스트용 키입니다. 같은 키로 계속 서명하므로 새 APK를 덮어 설치할 수 있습니다.

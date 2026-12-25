@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.interlayernoise.samdashboard"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="1.1">
 
     <uses-sdk android:minSdkVersion="10" android:targetSdkVersion="10" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -27,6 +31,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 30-minute wake-up alarm -> starts RefreshService (ELAPSED_REALTIME_WAKEUP) -->
+        <receiver
+            android:name=".RefreshAlarmReceiver"
+            android:exported="false" />
+
+        <!-- one background refresh run (partial wake lock + brief Wi-Fi + fetch) -->
+        <service
+            android:name=".RefreshService"
+            android:exported="false" />
     </application>
 
 </manifest>
