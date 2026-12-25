@@ -1,0 +1,198 @@
+# 교보 sam 대시보드 (Android 2.3 · API 10)
+
+2013년형 초기형 교보 sam(6인치 · 758×1024 세로 · 펌웨어 `0.0099` 이상 · `열린서재`/`OpenLib` 지원)을
+날씨·미세먼지·환율·증시·비트코인 대시보드로 쓰기 위한 **네이티브 안드로이드 앱**(순수 Android SDK, AndroidX 없음)입니다.
+
+미리보기: [`docs/preview-portrait-v6.png`](docs/preview-portrait-v6.png) (758×1024 세로 v6 디자인)
+
+## 화면 구성 (세로 v6)
+
+| 영역 | 내용 |
+| --- | --- |
+| 헤더 | `YYYY년 MM월 DD일 (요일)` · `서울 목동 · 업데이트 HH:MM` · **새로고침** 버튼(탭) |
+| 날씨 | 현재 기온, 날씨 아이콘(맑음/흐림/비/눈/뇌우), 하늘 상태, 습도·강수확률, 최저/최고, `PM10 미세` · `PM2.5 초미세` 등급 배지 |
+| 4일 예보 | `12/27(일)` 형식 날짜 · 하늘 상태 · `최저 X° / 최고 X°` |
+| 환율 4종 | `USD / KRW`, `GBP / KRW`, `GBP / USD`, `JPY / KRW (100엔)` + 전일 대비 `%` 배지(상승=검정 채움, 하락=테두리) |
+| 지수 | `코스피 (KR)`, `S&P 500 (US)` — 16px 라벨 / 21px 볼드 `%` / 29px 볼드 지수 |
+| 비트코인 | `김프 ±X.XX%` 배지 · `업비트 BTC / KRW` · `바이낸스 BTC / USDT`(같은 타이포) · `크립토 공포·탐욕 (0~100)` 게이지 + `어제 XX` |
+| 500일 룰 | 기준 `2026-11-28` 업비트 KRW-BTC 종가 `80,795,000원` 대비 `%` · `500일 룰 (+N일째)` · `과거 3·4차 저점: +23~32일 (약 -9.5% · 7,310만 원대)` |
+
+- **15분마다 자동 갱신**(포그라운드일 때 `Handler`), `FLAG_KEEP_SCREEN_ON`으로 화면 유지.
+- **새로고침 버튼**을 누르면 즉시 수동 갱신.
+- **날짜/제목 부분을 탭**(또는 기기의 `메뉴` 버튼 → `PC 중계 주소 설정`)하면 숨겨진 설정 창이 열립니다.
+- 통신이 일부 실패해도 앱이 죽지 않고, 마지막 성공 값을 `SharedPreferences`에 캐시해 두고 헤더에 `일부 오류` · `오프라인 · 이전 값` 같은 작은 상태 문구를 표시합니다.
+
+## 데이터 출처
+
+| 항목 | API | 방식 |
+| --- | --- | --- |
+| 날씨·4일 예보 | `http://api.open-meteo.com/v1/forecast` (목동 37.526, 126.866) | 일반 HTTP |
+| 미세먼지 | `http://air-quality-api.open-meteo.com/v1/air-quality` | 일반 HTTP |
+| 환율 4종 + 전일 대비 % | Yahoo Finance `query1.finance.yahoo.com/v8/finance/chart/...` (`KRW=X`, `GBPKRW=X`, `GBPUSD=X`, `JPYKRW=X`) | HTTPS (TLS 1.2, BouncyCastle) |
+| 코스피 / S&P 500 | Yahoo Finance (`^KS11`, `^GSPC`) | HTTPS (TLS 1.2) |
+| 업비트 BTC | `https://api.upbit.com/v1/ticker?markets=KRW-BTC` | HTTPS (TLS 1.2) |
+| 바이낸스 BTC | `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT` | HTTPS (TLS 1.2) |
+| 공포·탐욕 | `https://api.alternative.me/fng/?limit=2` | HTTPS (TLS 1.2) |
+| 환율 대체(폴백) | `http://www.floatrates.com/daily/usd.json` | 일반 HTTP (Yahoo 실패 시, 등락률 없음) |
+
+Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-alive)** 로 묶어 보냅니다.
+
+### Android 2.3의 TLS 1.2 처리
+
+- Android 2.3은 TLS 1.2를 지원하지 않으므로, BouncyCastle `bcprov` + `bcutil` + `bctls` **1.77 (jdk15to18, Java 5 바이트코드)** 을 앱에 포함합니다.
+- Android 2.3 시스템(부트 클래스패스)에 들어 있는 낡은 `org.bouncycastle.*` 와 충돌하지 않도록,
+  `tools/relocate_bc.py` 가 클래스 패키지를 **`org.bouncycastle` → `sam.bc`** 로 바꿔치기하고 TLS 클라이언트에 필요한 클래스만 남깁니다(1121개, 의존성 누락 0).
+- 인증서 체인 검증은 하지 않습니다(공개 읽기 전용 JSON 조회만 하며, Android 2.3의 시스템 CA 저장소는 오래되어 Let's Encrypt 계열 체인을 신뢰하지 못합니다).
+
+## 폴더 구조
+
+```
+sam-dashboard/
+├── AndroidManifest.xml               # package com.interlayernoise.samdashboard, minSdk/targetSdk 10
+├── build.sh                          # aapt + javac + d8 + zipalign + apksigner (Gradle 없음)
+├── res/                              # 아이콘, 문자열, 테마(Theme.NoTitleBar.Fullscreen, 배경 #F4F3EF)
+├── src/com/interlayernoise/samdashboard/
+│   ├── DashboardActivity.java        # 15분 자동 갱신, 수동 새로고침, 캐시, PC 중계 설정 창, 메뉴
+│   ├── DashboardView.java            # 758×1024 v6 레이아웃을 Canvas로 그리는 커스텀 뷰
+│   ├── DashboardData.java            # 값 파싱 + 모든 표시 문자열 포맷
+│   ├── Fetcher.java                  # 각 API 호출 → 표준 JSON 조각(부분 실패 허용)
+│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트
+│   └── JsonUtil.java                 # org.json null-safe 도우미 + 부분 병합(merge)
+├── tools/relocate_bc.py              # BouncyCastle → sam.bc.* 재패키징 + 클래스 축소
+├── relay/sam_relay.py                # (선택) PC 중계 서버 — PC가 대신 받아 http://PC:8080/data.json 제공
+├── keystore/sam-dashboard.p12        # 고정 테스트 서명 키 (별칭/비번: samdashboard) — 업데이트 설치용
+└── docs/preview-portrait-v6.png      # 승인된 v6 미리보기 이미지
+```
+
+## 빌드 (GitHub Actions)
+
+`Pickle GitHub App` 권한에는 `workflows`가 없어 워크플로 파일은 저장소에 자동 푸시하지 않았습니다.
+GitHub 웹에서 새 파일 `.github/workflows/build-sam-apk.yml` 을 만들고 아래 내용을 그대로 붙여넣으면 됩니다.
+
+```yaml
+name: Build sam dashboard APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sam-dashboard/**'
+      - '.github/workflows/build-sam-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK (platform 10 + build-tools 34.0.0)
+        run: |
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-10" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: bash sam-dashboard/build.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sam-dashboard-apk
+          path: sam-dashboard/build/sam-dashboard.apk
+          if-no-files-found: error
+
+      - name: Publish APK to Release (sam-dashboard-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=sam-dashboard-latest
+          gh release view "$TAG" > /dev/null 2>&1 || \
+            gh release create "$TAG" --title "sam 대시보드 APK (최신)" --notes "교보 sam 대시보드 최신 빌드. sam-dashboard.apk 를 내려받아 sam의 OpenLib 폴더에 넣고 열린서재에서 설치하세요."
+          gh release upload "$TAG" sam-dashboard/build/sam-dashboard.apk --clobber
+```
+
+빌드가 끝나면:
+
+- **Actions 실행 페이지 → Artifacts → `sam-dashboard-apk`** 에서 다운로드
+- 또는 **Release 고정 링크**:
+  `https://github.com/interlayernoise/interlayernoise.github.io/releases/download/sam-dashboard-latest/sam-dashboard.apk`
+
+> 빌드는 Android SDK Platform 10(`android.jar`)으로 컴파일합니다. API 11 이상의 메서드를 쓰면 컴파일 단계에서 바로 걸러집니다.
+> `build.sh` 는 처음 실행할 때 Maven Central(또는 Google 미러)에서 BouncyCastle 1.77 jar 3개를 내려받아 `build/bc/sam-bc.jar` 로 재패키징합니다.
+> 산출물은 `sam-dashboard/build/sam-dashboard.apk` (약 550 KB, classes.dex 약 1.4 MB, DEX 035).
+
+### 로컬 빌드 (참고)
+
+```bash
+export JAVA_HOME=/경로/jdk-17
+export ANDROID_HOME=/경로/android-sdk   # platforms;android-10, build-tools;34.0.0 필요
+bash sam-dashboard/build.sh
+```
+
+## sam에 설치
+
+1. PC에서 `sam-dashboard.apk` 를 내려받습니다.
+2. sam을 PC에 USB로 연결하고 **`OpenLib` 폴더에 `sam-dashboard.apk` 를 복사**합니다. (기기 내부 저장소 루트의 `OpenLib` 폴더. 펌웨어 `0.0099` 이상)
+3. sam 메뉴 → **`열린서재`** → 목록에서 `sam-dashboard.apk` 를 눌러 설치합니다.
+4. 홈/라이브러리에서 **`sam 대시보드`** 앱을 엽니다.
+
+## 사용법
+
+- **새로고침**: 헤더 오른쪽 검정 `새로고침` 버튼 탭 (또는 메뉴 버튼 → `지금 새로고침`).
+- **PC 중계 설정**: 헤더 왼쪽 날짜/제목 부분 탭 (또는 메뉴 버튼 → `PC 중계 주소 설정`).
+  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보입니다.
+- **자동 갱신**: 앱이 화면에 떠 있는 동안 15분마다 자동으로 다시 받습니다.
+
+### PC 중계 (선택)
+
+2013년 CPU에서 BouncyCastle TLS 1.2 핸드셰이크가 느리거나 막힌 경우, 같은 Wi-Fi의 PC가 대신 받아오게 할 수 있습니다.
+
+```bash
+python3 sam-dashboard/relay/sam_relay.py            # 기본 포트 8080
+# 실행하면 표시되는 주소 예: http://192.168.0.10:8080/data.json
+```
+
+그 주소를 sam 앱의 **PC 중계 주소** 칸에 넣고 `저장` 하면, 이후에는 PC가 모든 항목을 대신 받아 앱에는 JSON 하나로 전달합니다.
+(중계가 실패하면 앱은 자동으로 기기 직접 연결로 되돌아갑니다. 칸을 비우고 `지우기`하면 직접 연결로 복귀.)
+
+### 표준 JSON 형식 (앱 캐시 · PC 중계 공용)
+
+```json
+{
+  "updated": "07:09",
+  "weather": {"temp": -13.9, "humidity": 51, "precip": 0, "code": 0, "sky": "맑음", "tmin": -14, "tmax": -7},
+  "forecast": [{"date": "12/27(일)", "sky": "약한 눈", "tmin": -10, "tmax": 2}],
+  "air": {"pm10": 12.3, "grade10": "좋음", "pm25": 11.7, "grade25": "좋음"},
+  "fx": {"source": "yahoo", "usd_krw": 1332.78, "usd_chg": -0.26, "gbp_krw": 1704.03, "gbp_krw_chg": 0.02,
+         "gbp_usd": 1.2796, "gbp_usd_chg": 0.36, "jpy_krw_100": 821.0, "jpy_chg": -0.58},
+  "stocks": {"kospi": 5246.43, "kospi_chg": 0.44, "sp500": 7430.93, "sp500_chg": 0.71},
+  "crypto": {"upbit_krw": 67586000, "upbit_chg": 2.15, "binance_usd": 50088.34, "binance_chg": 1.57},
+  "fng": {"now": 15, "label": "극단적 공포", "yesterday": 13}
+}
+```
+
+## 알아 둘 점 / 한계
+
+- **실기 검증 전**: 빌드(API 10 `android.jar` 컴파일, DEX 035, v1 서명)와 데스크톱 JVM에서의 TLS·파싱 테스트는 통과했지만, 실제 교보 sam 2013 기기에서의 설치·표시·속도는 아직 확인하지 못했습니다.
+- 첫 실행 직후 데이터가 들어오기 전에는 `—` 자리표시자가 보입니다. 첫 갱신은 기기 성능에 따라 수십 초 걸릴 수 있습니다(그동안 `불러오는 중…` 표시, 이전 데이터 유지).
+- 인증서 체인 검증을 하지 않습니다(공개 읽기 전용 JSON 전용). 개인 정보나 로그인 정보를 다루지 않습니다.
+- 서명 키(`keystore/sam-dashboard.p12`, 비밀번호 `samdashboard`)는 공개된 고정 테스트용 키입니다. 같은 키로 계속 서명하므로 새 APK를 덮어 설치할 수 있습니다.
+- 미세먼지 단위 표기는 미리보기의 `㎍/㎥` 대신 Android 2.3 기본 글꼴에 확실히 있는 `µg/m³` 를 씁니다.
+- 기기 기본 글꼴(Droid Sans / Droid Sans Fallback)이 미리보기의 Noto Sans와 달라 글자 폭·두께가 몇 픽셀 다를 수 있습니다(좌표·크기·굵기는 동일).
+- 앱 업데이트 후 새 버전을 설치할 때는 같은 서명 키라 덮어 설치가 됩니다. 버전 표기는 `AndroidManifest.xml` 의 `versionName`/`versionCode` 로 올립니다.

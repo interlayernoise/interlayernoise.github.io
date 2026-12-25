@@ -1,0 +1,457 @@
+package com.interlayernoise.samdashboard;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UnsupportedEncodingException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.security.SecureRandom;
+import java.util.Hashtable;
+import java.util.Locale;
+import java.util.Vector;
+import java.util.zip.GZIPInputStream;
+
+import sam.bc.tls.CertificateRequest;
+import sam.bc.tls.CipherSuite;
+import sam.bc.tls.DefaultTlsClient;
+import sam.bc.tls.NameType;
+import sam.bc.tls.ProtocolVersion;
+import sam.bc.tls.ServerName;
+import sam.bc.tls.TlsAuthentication;
+import sam.bc.tls.TlsClientProtocol;
+import sam.bc.tls.TlsCredentials;
+import sam.bc.tls.TlsServerCertificate;
+import sam.bc.tls.TlsUtils;
+import sam.bc.tls.crypto.impl.bc.BcTlsCrypto;
+
+/**
+ * Tiny HTTPS/1.1 GET client for Android 2.3 (API 10).
+ *
+ * Android 2.3 cannot speak TLS 1.2, so the handshake is done with BouncyCastle
+ * (bctls + bcprov), repackaged under sam.bc.* by tools/relocate_bc.py so it
+ * does not clash with the old org.bouncycastle shipped in the Android 2.3
+ * boot classpath.
+ *
+ * Only plain HTTP/1.1 GET is supported. Connections are kept alive so several
+ * JSON requests to the same host (Yahoo Finance) share one handshake.
+ *
+ * Certificate chains are not verified: the app only reads public read-only
+ * JSON (weather, exchange rates, index quotes, crypto tickers). Android 2.3's
+ * system CA store is too old for Let's Encrypt-style chains anyway.
+ */
+public final class TlsHttpClient {
+
+    public static final String USER_AGENT =
+            "Mozilla/5.0 (Linux; U; Android 2.3.3; ko-kr) samDashboard/1.0";
+
+    /** TLS 1.2 cipher suites in preference order (all supported by BC in pure Java). */
+    private static final int[] CIPHER_SUITES = new int[] {
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384,
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+            CipherSuite.TLS_RSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite.TLS_RSA_WITH_AES_256_GCM_SHA384,
+            CipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA256,
+            CipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA,
+            CipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA,
+    };
+
+    private final String host;
+    private final int port;
+    private final int timeoutMs;
+
+    private Socket socket;
+    private TlsClientProtocol protocol;
+    private InputStream in;
+    private OutputStream out;
+
+    private final byte[] buf = new byte[8192];
+    private int bufPos;
+    private int bufLen;
+
+    public TlsHttpClient(String host, int port, int timeoutMs) {
+        this.host = host;
+        this.port = port;
+        this.timeoutMs = timeoutMs;
+    }
+
+    public static String getOnce(String url, int timeoutMs) throws IOException {
+        // url: https://host[:port]/path?query  (plain http is handled by Http.java)
+        String rest = url;
+        if (rest.startsWith("https://")) {
+            rest = rest.substring("https://".length());
+        }
+        int slash = rest.indexOf('/');
+        String authority = slash < 0 ? rest : rest.substring(0, slash);
+        String path = slash < 0 ? "/" : rest.substring(slash);
+        String hostName = authority;
+        int port = 443;
+        int colon = authority.lastIndexOf(':');
+        if (colon >= 0) {
+            hostName = authority.substring(0, colon);
+            try {
+                port = Integer.parseInt(authority.substring(colon + 1));
+            } catch (NumberFormatException e) {
+                port = 443;
+            }
+        }
+        TlsHttpClient client = new TlsHttpClient(hostName, port, timeoutMs);
+        try {
+            return client.get(path);
+        } finally {
+            client.close();
+        }
+    }
+
+    /** GET a path on the already-configured host. Returns the body for HTTP 200. */
+    public synchronized String get(String pathAndQuery) throws IOException {
+        boolean reused = (protocol != null);
+        if (!reused) {
+            connect();
+        }
+        try {
+            return request(pathAndQuery);
+        } catch (HttpStatusException e) {
+            throw e;
+        } catch (IOException e) {
+            close();
+            if (!reused) {
+                throw e;
+            }
+            // The server closed the kept-alive connection: reconnect once.
+            connect();
+            try {
+                return request(pathAndQuery);
+            } catch (IOException e2) {
+                close();
+                throw e2;
+            }
+        }
+    }
+
+    public synchronized void close() {
+        if (protocol != null) {
+            try {
+                protocol.close();
+            } catch (Exception ignore) {
+                // closing is best effort
+            }
+        }
+        if (socket != null) {
+            try {
+                socket.close();
+            } catch (Exception ignore) {
+                // closing is best effort
+            }
+        }
+        protocol = null;
+        socket = null;
+        in = null;
+        out = null;
+        bufPos = 0;
+        bufLen = 0;
+    }
+
+    private void connect() throws IOException {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress(host, port), timeoutMs);
+            s.setSoTimeout(timeoutMs);
+            TlsClientProtocol p = new TlsClientProtocol(s.getInputStream(), s.getOutputStream());
+            p.connect(new SamTlsClient(host));
+            socket = s;
+            protocol = p;
+            in = p.getInputStream();
+            out = p.getOutputStream();
+            bufPos = 0;
+            bufLen = 0;
+        } catch (IOException e) {
+            try {
+                s.close();
+            } catch (Exception ignore) {
+                // ignore
+            }
+            throw e;
+        }
+    }
+
+    private String request(String pathAndQuery) throws IOException {
+        String req = "GET " + pathAndQuery + " HTTP/1.1\r\n"
+                + "Host: " + host + "\r\n"
+                + "User-Agent: " + USER_AGENT + "\r\n"
+                + "Accept: application/json, text/plain, */*\r\n"
+                + "Accept-Encoding: identity\r\n"
+                + "Connection: keep-alive\r\n"
+                + "\r\n";
+        try {
+            out.write(req.getBytes("ISO-8859-1"));
+            out.flush();
+        } catch (UnsupportedEncodingException e) {
+            throw new IOException(e.toString());
+        }
+        return readResponse(pathAndQuery);
+    }
+
+    private String readResponse(String pathAndQuery) throws IOException {
+        String statusLine = readLine();
+        if (statusLine == null || statusLine.length() == 0) {
+            throw new IOException("empty HTTP response");
+        }
+        String[] parts = statusLine.split(" ");
+        int code = 0;
+        if (parts.length >= 2) {
+            try {
+                code = Integer.parseInt(parts[1].trim());
+            } catch (NumberFormatException e) {
+                code = 0;
+            }
+        }
+        if (code == 0) {
+            throw new IOException("bad status line: " + statusLine);
+        }
+        boolean http10 = statusLine.startsWith("HTTP/1.0");
+
+        Hashtable headers = new Hashtable();
+        String line;
+        while ((line = readLine()) != null && line.length() > 0) {
+            int colon = line.indexOf(':');
+            if (colon > 0) {
+                String key = line.substring(0, colon).trim().toLowerCase(Locale.US);
+                String value = line.substring(colon + 1).trim();
+                headers.put(key, value);
+            }
+        }
+
+        String conn = (String) headers.get("connection");
+        boolean keepAlive = !http10;
+        if (conn != null) {
+            String c = conn.toLowerCase(Locale.US);
+            if (c.indexOf("close") >= 0) {
+                keepAlive = false;
+            } else if (c.indexOf("keep-alive") >= 0) {
+                keepAlive = true;
+            }
+        }
+
+        byte[] body;
+        String te = (String) headers.get("transfer-encoding");
+        if (te != null && te.toLowerCase(Locale.US).indexOf("chunked") >= 0) {
+            body = readChunked();
+        } else {
+            long contentLength = -1;
+            String cl = (String) headers.get("content-length");
+            if (cl != null) {
+                try {
+                    contentLength = Long.parseLong(cl.trim());
+                } catch (NumberFormatException e) {
+                    contentLength = -1;
+                }
+            }
+            if (contentLength >= 0 && contentLength < 8 * 1024 * 1024) {
+                body = readFixed((int) contentLength);
+            } else {
+                body = readToEof();
+                keepAlive = false;
+            }
+        }
+
+        String encoding = (String) headers.get("content-encoding");
+        if (encoding != null && encoding.toLowerCase(Locale.US).indexOf("gzip") >= 0) {
+            body = gunzip(body);
+        }
+
+        if (!keepAlive) {
+            close();
+        }
+
+        if (code != 200) {
+            throw new HttpStatusException(code, "HTTP " + code + " for " + pathAndQuery);
+        }
+        return new String(body, "UTF-8");
+    }
+
+    private int readByte() throws IOException {
+        if (bufPos >= bufLen) {
+            int n = in.read(buf, 0, buf.length);
+            if (n <= 0) {
+                return -1;
+            }
+            bufPos = 0;
+            bufLen = n;
+        }
+        return buf[bufPos++] & 0xFF;
+    }
+
+    private String readLine() throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        int c;
+        while ((c = readByte()) != -1) {
+            if (c == '\n') {
+                break;
+            }
+            if (c != '\r') {
+                b.write(c);
+            }
+        }
+        if (c == -1 && b.size() == 0) {
+            return null;
+        }
+        try {
+            return new String(b.toByteArray(), "ISO-8859-1");
+        } catch (UnsupportedEncodingException e) {
+            throw new IOException(e.toString());
+        }
+    }
+
+    private byte[] readFixed(int length) throws IOException {
+        byte[] result = new byte[length];
+        int off = 0;
+        int avail = bufLen - bufPos;
+        if (avail > 0) {
+            int take = Math.min(avail, length);
+            System.arraycopy(buf, bufPos, result, 0, take);
+            bufPos += take;
+            off = take;
+        }
+        while (off < length) {
+            int n = in.read(result, off, length - off);
+            if (n <= 0) {
+                throw new IOException("unexpected end of stream (wanted " + length + " bytes)");
+            }
+            off += n;
+        }
+        return result;
+    }
+
+    private byte[] readToEof() throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        int avail = bufLen - bufPos;
+        if (avail > 0) {
+            b.write(buf, bufPos, avail);
+            bufPos = bufLen;
+        }
+        byte[] tmp = new byte[4096];
+        int n;
+        while ((n = in.read(tmp, 0, tmp.length)) > 0) {
+            b.write(tmp, 0, n);
+        }
+        return b.toByteArray();
+    }
+
+    private byte[] readChunked() throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        while (true) {
+            String line = readLine();
+            if (line == null) {
+                throw new IOException("chunked: premature end");
+            }
+            int semi = line.indexOf(';');
+            if (semi >= 0) {
+                line = line.substring(0, semi);
+            }
+            line = line.trim();
+            if (line.length() == 0) {
+                continue;
+            }
+            int size;
+            try {
+                size = Integer.parseInt(line, 16);
+            } catch (NumberFormatException e) {
+                throw new IOException("chunked: bad size '" + line + "'");
+            }
+            if (size == 0) {
+                String trailer;
+                while ((trailer = readLine()) != null && trailer.length() > 0) {
+                    // skip trailers
+                }
+                break;
+            }
+            if (size > 4 * 1024 * 1024) {
+                throw new IOException("chunked: chunk too large");
+            }
+            b.write(readFixed(size));
+            readLine(); // trailing CRLF
+        }
+        return b.toByteArray();
+    }
+
+    private static byte[] gunzip(byte[] data) throws IOException {
+        GZIPInputStream gz = new GZIPInputStream(new java.io.ByteArrayInputStream(data));
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] tmp = new byte[4096];
+        int n;
+        try {
+            while ((n = gz.read(tmp, 0, tmp.length)) > 0) {
+                b.write(tmp, 0, n);
+            }
+        } finally {
+            try {
+                gz.close();
+            } catch (IOException ignore) {
+                // ignore
+            }
+        }
+        return b.toByteArray();
+    }
+
+    static final class HttpStatusException extends IOException {
+        private static final long serialVersionUID = 1L;
+        final int code;
+
+        HttpStatusException(int code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    /**
+     * TLS 1.2 client with no chain verification (public read-only JSON only).
+     */
+    static final class SamTlsClient extends DefaultTlsClient {
+        private final String host;
+
+        SamTlsClient(String host) {
+            super(new BcTlsCrypto(new SecureRandom()));
+            this.host = host;
+        }
+
+        public ProtocolVersion[] getProtocolVersions() {
+            return new ProtocolVersion[] { ProtocolVersion.TLSv12 };
+        }
+
+        protected int[] getSupportedCipherSuites() {
+            return TlsUtils.getSupportedCipherSuites(getCrypto(), CIPHER_SUITES);
+        }
+
+        protected Vector getSNIServerNames() {
+            Vector names = new Vector();
+            try {
+                names.addElement(new ServerName(NameType.host_name, host.getBytes("US-ASCII")));
+            } catch (UnsupportedEncodingException e) {
+                // host names are ASCII; ignore
+            }
+            return names;
+        }
+
+        public TlsAuthentication getAuthentication() throws IOException {
+            return new TlsAuthentication() {
+                public void notifyServerCertificate(TlsServerCertificate serverCertificate)
+                        throws IOException {
+                    // No-op: public read-only endpoints.
+                }
+
+                public TlsCredentials getClientCredentials(CertificateRequest certificateRequest)
+                        throws IOException {
+                    return null;
+                }
+            };
+        }
+    }
+}
