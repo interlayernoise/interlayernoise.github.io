@@ -15,7 +15,7 @@ public final class DashboardData {
 
     /** 500-day rule baseline: Upbit KRW-BTC close on 2026-11-28. */
     public static final double BASE_PRICE = 80795000.0;
-    public static final String BASE_LABEL = "80,795,000원";
+    public static final String BASE_LABEL = "₩80,795,000";
     public static final String FOOTER_NOTE = "과거 3·4차 저점: +23~32일 (약 -9.5% · 7,310만 원대)";
 
     // header
@@ -247,11 +247,11 @@ public final class DashboardData {
     }
 
     public String fxUsdText() {
-        return JsonUtil.finite(usdKrw) ? String.format(Locale.US, "%,.2f원", usdKrw) : DASH;
+        return JsonUtil.finite(usdKrw) ? String.format(Locale.US, "₩%,.2f", usdKrw) : DASH;
     }
 
     public String fxGbpKrwText() {
-        return JsonUtil.finite(gbpKrw) ? String.format(Locale.US, "%,.2f원", gbpKrw) : DASH;
+        return JsonUtil.finite(gbpKrw) ? String.format(Locale.US, "₩%,.2f", gbpKrw) : DASH;
     }
 
     public String fxGbpUsdText() {
@@ -259,7 +259,7 @@ public final class DashboardData {
     }
 
     public String fxJpyText() {
-        return JsonUtil.finite(jpy100) ? String.format(Locale.US, "%,.2f원", jpy100) : DASH;
+        return JsonUtil.finite(jpy100) ? String.format(Locale.US, "₩%,.2f", jpy100) : DASH;
     }
 
     public static String pctText(double v) {
@@ -275,7 +275,7 @@ public final class DashboardData {
     }
 
     public String upbitText() {
-        return JsonUtil.finite(upbitKrw) ? String.format(Locale.US, "%,.0f원", upbitKrw) : DASH;
+        return JsonUtil.finite(upbitKrw) ? String.format(Locale.US, "₩%,.0f", upbitKrw) : DASH;
     }
 
     public String binanceText() {
@@ -299,7 +299,7 @@ public final class DashboardData {
     }
 
     public String baseLineText(int daysSinceBase) {
-        String cur = JsonUtil.finite(upbitKrw) ? String.format(Locale.US, "%,.0f원", upbitKrw) : DASH;
+        String cur = JsonUtil.finite(upbitKrw) ? String.format(Locale.US, "₩%,.0f", upbitKrw) : DASH;
         return "500일 룰 (+" + daysSinceBase + "일째)  ·  기준 " + BASE_LABEL + " → " + cur;
     }
 
