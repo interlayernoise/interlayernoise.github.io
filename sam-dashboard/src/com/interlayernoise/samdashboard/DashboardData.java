@@ -21,6 +21,10 @@ public final class DashboardData {
     // header
     public String updated = "";
 
+    // battery (v1.7, not part of the cached JSON - filled in by DashboardActivity)
+    public int batteryPercent = -1;
+    public boolean batteryCharging;
+
     // weather
     public boolean hasWeather;
     public double temp = Double.NaN;
@@ -214,6 +218,14 @@ public final class DashboardData {
             s = s + "  ·  " + statusSuffix;
         }
         return s;
+    }
+
+    /** v1.7: "84%" (or "—%" until the sticky battery broadcast has been read). */
+    public String batteryText() {
+        if (batteryPercent < 0) {
+            return "—%";
+        }
+        return Math.min(batteryPercent, 100) + "%";
     }
 
     public String tempText() {

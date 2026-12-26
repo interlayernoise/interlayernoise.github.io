@@ -55,12 +55,28 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
     private boolean hasCache;
     private boolean receiverRegistered;
 
+    // v1.7: battery icon + % left of the 새로고침 button (sticky battery broadcast)
+    private BatteryInfo battery = BatteryInfo.UNKNOWN;
+    private boolean batteryReceiverRegistered;
+
     private String lastErrors = "";
 
     private final BroadcastReceiver refreshedReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             loadCache();
+        }
+    };
+
+    /** v1.7: plugging / unplugging the charger (or a level change) redraws right away. */
+    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            BatteryInfo b = BatteryInfo.fromIntent(intent);
+            if (!b.sameAs(battery)) {
+                battery = b;
+                refreshUi();
+            }
         }
     };
 
@@ -76,7 +92,7 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
         view.setListener(this);
         setContentView(view);
 
-        loadCache();
+        loadCache(); // also reads the sticky battery state (v1.7)
         RefreshService.start(this, RefreshService.TRIGGER_LAUNCH);
         refreshUi(); // show the "불러오는 중…" / "갱신 중…" note right away
     }
@@ -90,6 +106,14 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
                 receiverRegistered = true;
             } catch (Throwable ignore) {
                 receiverRegistered = false;
+            }
+        }
+        if (!batteryReceiverRegistered) {
+            try {
+                registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                batteryReceiverRegistered = true;
+            } catch (Throwable ignore) {
+                batteryReceiverRegistered = false;
             }
         }
         // v1.4: a leftover "refresh running" marker (process killed mid-refresh)
@@ -114,6 +138,14 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
                 // ignore
             }
             receiverRegistered = false;
+        }
+        if (batteryReceiverRegistered) {
+            try {
+                unregisterReceiver(batteryReceiver);
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            batteryReceiverRegistered = false;
         }
         super.onPause();
     }
@@ -153,6 +185,9 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
     // --------------------------------------------------------- cache/ui
 
     private void loadCache() {
+        // v1.7: the battery state is a sticky broadcast - read the latest on
+        // every cache load (onResume, launch and after RefreshService finishes).
+        battery = readBattery();
         String s = prefs.getString(KEY_CACHE, "");
         if (s.length() > 0) {
             try {
@@ -170,8 +205,23 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
     private void refreshUi() {
         DashboardData d = new DashboardData();
         d.load(cacheJson);
+        d.batteryPercent = battery.percent;
+        d.batteryCharging = battery.charging;
         view.setDashboardData(d);
         view.setStatusSuffix(statusSuffix());
+    }
+
+    /** v1.7: sticky battery broadcast, falling back to the snapshot RefreshService saved. */
+    private BatteryInfo readBattery() {
+        BatteryInfo b = BatteryInfo.read(this);
+        if (b.percent < 0) {
+            int p = prefs.getInt(RefreshService.KEY_BATTERY_PERCENT, -1);
+            boolean c = prefs.getBoolean(RefreshService.KEY_BATTERY_CHARGING, false);
+            if (p >= 0) {
+                return new BatteryInfo(p, c);
+            }
+        }
+        return b;
     }
 
     private String statusSuffix() {

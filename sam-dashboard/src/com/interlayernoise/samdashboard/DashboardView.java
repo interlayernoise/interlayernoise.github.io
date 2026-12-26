@@ -32,6 +32,17 @@ public class DashboardView extends View {
     private static final float OUT_R = 744f;
     private static final float LEFT_X = 34f;
     private static final float RIGHT_X = 724f;
+
+    // ---- header button + v1.7 battery widget ---------------------------
+    private static final float BTN_W = 110f;          // 새로고침 button (RIGHT_X-110 .. RIGHT_X)
+    private static final float BATT_GAP_BTN = 14f;    // battery widget -> 새로고침 button
+    private static final float BATT_W = 52f;          // battery body width
+    private static final float BATT_H = 30f;          // battery body height
+    private static final float BATT_NUB_W = 5f;       // terminal nub width
+    private static final float BATT_NUB_H = 12f;      // terminal nub height
+    private static final float BATT_TEXT_GAP = 8f;    // nub -> "84%"
+    private static final float BATT_TEXT_SIZE = 22f;  // "84%" text size
+    private static final float BATT_CY = 60f;         // centred on the button (34..86)
     private static final float L_COL_L = 34f;
     private static final float L_COL_R = 371f;
     private static final float R_COL_L = 387f;
@@ -120,18 +131,26 @@ public class DashboardView extends View {
         int dow = cal.get(Calendar.DAY_OF_WEEK) - 1;
 
         drawLeft(canvas, LEFT_X, 24f, data.dateLine(year, month, day, dow), 34f, INK, true);
-        // v1.5: subtitle now ends with "· 30분 주기 갱신" - shrink only if it would
-        // reach the 새로고침 button (its left edge is RIGHT_X - 110 = 614), keeping 8px gap.
+        // v1.5: subtitle ends with "· 30분 주기 갱신". v1.7: its width guard now
+        // stops at the battery widget's left edge (icon + "84%" + gap) rather than
+        // the 새로고침 button, so the subtitle can never run into the battery.
+        String battLabel = data.batteryText();
+        float battTextW = textWidth(battLabel, BATT_TEXT_SIZE, true);
+        float battRight = RIGHT_X - BTN_W - BATT_GAP_BTN;            // 600
+        float battBodyR = battRight - battTextW - BATT_TEXT_GAP - BATT_NUB_W;
+        float battBodyL = battBodyR - BATT_W;
         String subtitle = data.subtitle(statusSuffix);
         float subtitleSize = 18f;
-        float subtitleMaxW = (RIGHT_X - 110f) - 8f - (LEFT_X + 2f);
+        float subtitleMaxW = (battBodyL - 8f) - (LEFT_X + 2f);
         float subtitleW = textWidth(subtitle, subtitleSize, false);
         if (subtitleW > subtitleMaxW) {
             subtitleSize = Math.max(12f, subtitleSize * subtitleMaxW / subtitleW);
         }
         drawLeft(canvas, LEFT_X + 2f, 68f, subtitle, subtitleSize, MID, false);
-        rrect(canvas, RIGHT_X - 110f, 34f, RIGHT_X, 86f, 8f, INK, 0, 0f);
-        drawCenter(canvas, RIGHT_X - 55f, 46f, "새로고침", 21f, BG, false);
+        rrect(canvas, RIGHT_X - BTN_W, 34f, RIGHT_X, 86f, 8f, INK, 0, 0f);
+        drawCenter(canvas, RIGHT_X - BTN_W / 2f, 46f, "새로고침", 21f, BG, false);
+        drawBattery(canvas, battBodyL, battBodyR, battRight,
+                data.batteryPercent, data.batteryCharging);
 
         // ---------------- weather ----------------
         drawLeft(canvas, LEFT_X, 122f, data.tempText(), 64f, INK, true);
@@ -232,6 +251,78 @@ public class DashboardView extends View {
         drawLeft(canvas, LEFT_X, 974f, DashboardData.FOOTER_NOTE, 16f, MID, false);
         drawRight(canvas, RIGHT_X, 942f, data.basePctText(), 38f, INK, true);
         drawRight(canvas, RIGHT_X, 984f, data.baseSubText(), 14f, MID, false);
+    }
+
+    /**
+     * v1.7: crisp e-ink battery icon + percentage right-aligned to {@code right}
+     * and vertically centred on the 새로고침 button (y 34..86 -> centre 60).
+     * Left to right: body 52x30, terminal nub 5x12, 8px gap, "84%" 22px bold.
+     * While charging, a lightning bolt is drawn inside the body; where the fill
+     * bar is behind the bolt a BG halo knocks the fill out around it.
+     */
+    private void drawBattery(Canvas canvas, float bodyL, float bodyR, float right,
+                             int percent, boolean charging) {
+        float cy = BATT_CY;
+        float top = cy - BATT_H / 2f;
+        float bottom = cy + BATT_H / 2f;
+
+        // percentage text, right-aligned to `right` and centred on BATT_CY
+        String label = percent >= 0 ? Math.min(percent, 100) + "%" : "—%";
+        prepareText(BATT_TEXT_SIZE, INK, true);
+        Paint.FontMetrics fm = text.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(label, right - text.measureText(label), baseline, text);
+
+        // body outline + terminal nub on the right
+        strokeRrect(canvas, bodyL, top, bodyR, bottom, 4f, INK, 2.5f);
+        rect.set(bodyR, cy - BATT_NUB_H / 2f, bodyR + BATT_NUB_W, cy + BATT_NUB_H / 2f);
+        fill.setColor(INK);
+        canvas.drawRect(rect, fill);
+
+        // inner fill bar (5px inset: 42 x 20) proportional to the level
+        float inL = bodyL + 5f;
+        float inR = bodyR - 5f;
+        float inT = top + 5f;
+        float inB = bottom - 5f;
+        if (percent > 0) {
+            float w = (inR - inL) * (Math.min(percent, 100) / 100f);
+            if (w < 2f) {
+                w = 2f;
+            }
+            rect.set(inL, inT, inL + w, inB);
+            fill.setColor(INK);
+            canvas.drawRoundRect(rect, 2f, 2f, fill);
+        }
+
+        if (charging) {
+            float cx = (bodyL + bodyR) / 2f;
+            // BG halo around the bolt, clipped to the inner bar so the battery
+            // outline is never eaten
+            canvas.save();
+            rect.set(inL, inT, inR, inB);
+            canvas.clipRect(rect);
+            buildBoltPath(cx, cy);
+            stroke.setColor(BG);
+            stroke.setStrokeWidth(3.5f);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            canvas.drawPath(path, stroke);
+            canvas.restore();
+            stroke.setStrokeJoin(Paint.Join.MITER);
+            buildBoltPath(cx, cy);
+            fill.setColor(INK);
+            canvas.drawPath(path, fill);
+        }
+    }
+
+    private void buildBoltPath(float cx, float cy) {
+        path.reset();
+        path.moveTo(cx + 2f, cy - 10f);
+        path.lineTo(cx - 6f, cy + 1f);
+        path.lineTo(cx - 0.5f, cy + 1f);
+        path.lineTo(cx - 2f, cy + 10f);
+        path.lineTo(cx + 6f, cy - 1f);
+        path.lineTo(cx + 0.5f, cy - 1f);
+        path.close();
     }
 
     private void drawAirBox(Canvas canvas, float by, String label, String value, String grade) {

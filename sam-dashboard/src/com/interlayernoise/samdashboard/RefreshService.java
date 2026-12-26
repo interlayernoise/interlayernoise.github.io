@@ -62,6 +62,9 @@ public class RefreshService extends IntentService {
     public static final String KEY_NEXT_ALARM = "next_alarm_wall";
     /** v1.4: wall-clock ms when the active refresh run began (0 = idle). */
     public static final String KEY_REFRESH_STARTED = "refresh_started_wall";
+    /** v1.7: battery snapshot saved when each refresh finishes (UI fallback). */
+    public static final String KEY_BATTERY_PERCENT = "battery_percent";
+    public static final String KEY_BATTERY_CHARGING = "battery_charging";
 
     public static final String ACTION_REFRESHED = "com.interlayernoise.samdashboard.REFRESHED";
     public static final String EXTRA_TRIGGER = "trigger";
@@ -295,6 +298,18 @@ public class RefreshService extends IntentService {
         } finally {
             try {
                 prefs.edit().putLong(KEY_REFRESH_STARTED, 0L).commit();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            // v1.7: keep the battery snapshot fresh for every 30-minute refresh
+            try {
+                BatteryInfo b = BatteryInfo.read(this);
+                if (b.percent >= 0) {
+                    prefs.edit()
+                            .putInt(KEY_BATTERY_PERCENT, b.percent)
+                            .putBoolean(KEY_BATTERY_CHARGING, b.charging)
+                            .commit();
+                }
             } catch (Throwable ignore) {
                 // ignore
             }
