@@ -1,5 +1,7 @@
 package com.interlayernoise.samdashboard;
 
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -28,7 +30,9 @@ import android.os.SystemClock;
  *  1. acquires a PARTIAL_WAKE_LOCK with a hard 90 second safety timeout
  *  2. if "갱신 때만 와이파이 켜기" (autoWifi, default ON): when Wi-Fi is off,
  *     remembers that this run enabled it, calls setWifiEnabled(true) and
- *     polls ConnectivityManager up to 25 seconds for an active network
+ *     polls ConnectivityManager up to 25 seconds for an active network;
+ *     after that it waits ~1.5 s for the route/DNS to settle and verifies
+ *     with a real TCP connect (v1.3 - "Network is unreachable" fix)
  *  3. runs Fetcher (PC relay URL first, direct fallback), writes the updated
  *     cache + error state + attempt time to SharedPreferences and broadcasts
  *     {@link #ACTION_REFRESHED} so the dashboard can redraw
@@ -63,6 +67,29 @@ public class RefreshService extends IntentService {
 
     /** How long to wait for Wi-Fi to associate and get an active network. */
     private static final long WIFI_WAIT_MS = 25L * 1000L;
+
+    /**
+     * v1.3: after Wi-Fi reports "connected" the routing table / DNS can still
+     * be a moment late on the 2013 sam (the 08:52 run failed every request with
+     * "Network is unreachable"). Wait this long, then verify with a TCP connect.
+     */
+    private static final long WIFI_SETTLE_MS = 1500L;
+
+    /** Host used only for the plain-TCP reachability probe (same host as 날씨). */
+    static final String PROBE_HOST = "api.open-meteo.com";
+    static final int PROBE_PORT = 80;
+    static final int PROBE_TIMEOUT_MS = 4000;
+
+    /** Package-private test hook: replaces the real TCP reachability probe. */
+    static Probe probe = new Probe() {
+        public boolean probe(String host, int port, int timeoutMs) {
+            return tcpProbe(host, port, timeoutMs);
+        }
+    };
+
+    interface Probe {
+        boolean probe(String host, int port, int timeoutMs);
+    }
 
     /** Direct sources: 날씨, 미세먼지, 환율, 코스피, S&P 500, 업비트, 바이낸스, 공포탐욕 */
     private static final int DIRECT_SOURCES = 8;
@@ -142,13 +169,33 @@ public class RefreshService extends IntentService {
                         weEnabledWifi = false;
                     }
                 }
-                if (!isNetworkConnected(cm)) {
-                    waitForNetwork(cm, WIFI_WAIT_MS);
+                long deadline = SystemClock.elapsedRealtime() + WIFI_WAIT_MS;
+                boolean hadToWait = !isNetworkConnected(cm);
+                if (hadToWait) {
+                    waitForNetwork(cm, deadline);
+                }
+                if (weEnabledWifi || hadToWait) {
+                    // v1.3: "connected" can be true before DHCP/DNS routing works.
+                    waitForInternet(cm, deadline);
                 }
             }
             refreshData(prefs);
         } catch (Throwable t) {
-            // Never let a failed refresh break the alarm chain / wake lock release.
+            // Never let a failed refresh break the alarm chain / wake lock release,
+            // but leave the reason in the settings dialog (v1.3).
+            try {
+                String detail = "내부: " + Fetcher.describeError(t);
+                if (detail.length() > 700) {
+                    detail = detail.substring(0, 700) + "...";
+                }
+                prefs.edit()
+                        .putString(KEY_ERRORS, "ALL")
+                        .putString(KEY_LAST_ERROR_DETAIL, detail)
+                        .putString(KEY_ATTEMPT, hhmm(System.currentTimeMillis()))
+                        .commit();
+            } catch (Throwable ignore) {
+                // ignore
+            }
         } finally {
             if (autoWifi && wm != null && (weEnabledWifi || deepSleep)) {
                 try {
@@ -200,8 +247,8 @@ public class RefreshService extends IntentService {
         }
     }
 
-    private static boolean waitForNetwork(ConnectivityManager cm, long timeoutMs) {
-        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+    /** Polls ConnectivityManager until connected or the absolute deadline passes. */
+    private static boolean waitForNetwork(ConnectivityManager cm, long deadline) {
         while (true) {
             if (isNetworkConnected(cm)) {
                 return true;
@@ -211,6 +258,53 @@ public class RefreshService extends IntentService {
                 return false;
             }
             SystemClock.sleep(Math.min(500L, remaining));
+        }
+    }
+
+    /**
+     * v1.3: give the fresh Wi-Fi route a short settle, then make sure a TCP
+     * connection really opens before we start the 8 data requests.
+     */
+    private static void waitForInternet(ConnectivityManager cm, long deadline) {
+        long remaining = deadline - SystemClock.elapsedRealtime();
+        if (remaining <= 0) {
+            return;
+        }
+        SystemClock.sleep(Math.min(WIFI_SETTLE_MS, remaining));
+        while (true) {
+            remaining = deadline - SystemClock.elapsedRealtime();
+            if (remaining <= 0) {
+                return;
+            }
+            if (isNetworkConnected(cm) && probeReady()) {
+                return;
+            }
+            SystemClock.sleep(Math.min(500L, remaining));
+        }
+    }
+
+    private static boolean probeReady() {
+        try {
+            Probe p = probe;
+            return p != null && p.probe(PROBE_HOST, PROBE_PORT, PROBE_TIMEOUT_MS);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean tcpProbe(String host, int port, int timeoutMs) {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress(host, port), timeoutMs);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try {
+                s.close();
+            } catch (Throwable ignore) {
+                // ignore
+            }
         }
     }
 
@@ -262,8 +356,8 @@ public class RefreshService extends IntentService {
         }
 
         String detailText = join(errorDetails, "\n");
-        if (detailText.length() > 600) {
-            detailText = detailText.substring(0, 600) + "...";
+        if (detailText.length() > 700) {
+            detailText = detailText.substring(0, 700) + "...";
         }
 
         String attemptText = hhmm(System.currentTimeMillis());

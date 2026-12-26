@@ -549,30 +549,74 @@ public final class Fetcher {
         return merged;
     }
 
-    static void addError(List<String> errors, List<String> errorDetails, String label, Exception e) {
+    static void addError(List<String> errors, List<String> errorDetails, String label, Throwable e) {
         errors.add(label);
         if (errorDetails != null) {
             errorDetails.add(label + ": " + describeError(e));
         }
     }
 
-    /** Short single-line "ExceptionSimpleName: message" for the settings dialog. */
-    static String describeError(Exception e) {
+    /**
+     * Short single-line description for the settings dialog.
+     *
+     * v1.3: the v1.2 line only printed the outermost exception name + message
+     * (e.g. {@code TlsFatalAlert: internal_error(80)}). BouncyCastle wraps the
+     * real failure (a RuntimeException inside the handshake/record layer) as
+     * the {@code cause}, so the message alone never told us what went wrong.
+     * Now the full cause chain is printed, each link with its top stack frame:
+     *
+     *   TlsFatalAlert: internal_error(80) [sam.bc.tls.TlsProtocol.safeReadRecord]
+     *     <- IllegalArgumentException: msg [sam.bc...X.y]
+     *
+     * BC classes are compiled without line numbers, so the frame shows only
+     * Class.method for them; our own classes also show :line.
+     */
+    static String describeError(Throwable e) {
         if (e == null) {
             return "";
         }
-        String name = e.getClass().getSimpleName();
-        if (name == null || name.length() == 0) {
-            name = e.getClass().getName();
+        StringBuilder sb = new StringBuilder();
+        Throwable t = e;
+        int depth = 0;
+        while (t != null && depth < 4) {
+            if (depth > 0) {
+                sb.append(" <- ");
+            }
+            String name = t.getClass().getSimpleName();
+            if (name == null || name.length() == 0) {
+                name = t.getClass().getName();
+            }
+            sb.append(name);
+            String msg = t.getMessage();
+            if (msg != null) {
+                msg = msg.replace('\r', ' ').replace('\n', ' ').trim();
+                if (msg.length() > 90) {
+                    msg = msg.substring(0, 90) + "...";
+                }
+                if (msg.length() > 0) {
+                    sb.append(": ").append(msg);
+                }
+            }
+            StackTraceElement[] trace = t.getStackTrace();
+            if (trace != null && trace.length > 0) {
+                StackTraceElement f = trace[0];
+                sb.append(" [").append(f.getClassName()).append('.').append(f.getMethodName());
+                if (f.getLineNumber() > 0) {
+                    sb.append(':').append(f.getLineNumber());
+                }
+                sb.append(']');
+            }
+            Throwable cause = t.getCause();
+            if (cause == t) {
+                break;
+            }
+            t = cause;
+            depth++;
         }
-        String msg = e.getMessage();
-        if (msg == null) {
-            msg = "";
+        String out = sb.toString();
+        if (out.length() > 240) {
+            out = out.substring(0, 240) + "...";
         }
-        msg = msg.replace('\r', ' ').replace('\n', ' ').trim();
-        if (msg.length() > 120) {
-            msg = msg.substring(0, 120) + "...";
-        }
-        return msg.length() == 0 ? name : name + ": " + msg;
+        return out;
     }
 }

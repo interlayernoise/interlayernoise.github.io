@@ -86,11 +86,63 @@ public final class TlsHttpClient {
             CipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA,
     };
 
+    /**
+     * One SecureRandom for the whole process, shared by every handshake.
+     *
+     * v1.3: v1.2 created {@code new SecureRandom()} inside every SamTlsClient,
+     * i.e. once per connection (up to 8 per refresh). On Android 2.3 the default
+     * SHA1PRNG provider seeds a new instance on first use, so re-creating it for
+     * every handshake costs entropy/CPU each time. One shared instance keeps the
+     * handshake setup fast and identical across connections. It is seeded once
+     * from /dev/urandom (best effort) instead of relying on the old provider's
+     * lazy seeding alone.
+     */
+    private static final SecureRandom SHARED_RANDOM = createSharedRandom();
+
+    private static SecureRandom createSharedRandom() {
+        SecureRandom r = new SecureRandom();
+        java.io.FileInputStream in = null;
+        try {
+            byte[] seed = new byte[32];
+            in = new java.io.FileInputStream("/dev/urandom");
+            int off = 0;
+            while (off < seed.length) {
+                int n = in.read(seed, off, seed.length - off);
+                if (n <= 0) {
+                    break;
+                }
+                off += n;
+            }
+            if (off > 0) {
+                r.setSeed(seed);
+            }
+        } catch (Throwable ignore) {
+            // /dev/urandom unavailable: fall back to the platform default seeding.
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Throwable ignore) {
+                    // ignore
+                }
+            }
+        }
+        return r;
+    }
+
+    static SecureRandom sharedRandom() {
+        return SHARED_RANDOM;
+    }
+
     private final String host;
     private final int port;
     private final int timeoutMs;
     private final int[] preferredCipherSuites;
     private final int[] fallbackCipherSuites;
+
+    /** v1.3: how many internal_error(80) retries one client instance may spend. */
+    static final int MAX_INTERNAL_RETRIES = 2;
+    private int internalRetriesLeft = MAX_INTERNAL_RETRIES;
 
     private Socket socket;
     private TlsClientProtocol protocol;
@@ -146,25 +198,32 @@ public final class TlsHttpClient {
     /** GET a path on the already-configured host. Returns the body for HTTP 200. */
     public synchronized String get(String pathAndQuery) throws IOException {
         boolean reused = (protocol != null);
-        if (!reused) {
-            connect();
-        }
-        try {
-            return request(pathAndQuery);
-        } catch (HttpStatusException e) {
-            throw e;
-        } catch (IOException e) {
-            close();
-            if (!reused) {
-                throw e;
-            }
-            // The server closed the kept-alive connection: reconnect once.
-            connect();
+        while (true) {
             try {
+                if (!reused) {
+                    connect();
+                }
                 return request(pathAndQuery);
-            } catch (IOException e2) {
+            } catch (HttpStatusException e) {
+                throw e;
+            } catch (IOException e) {
                 close();
-                throw e2;
+                boolean internal = isInternalError(e);
+                // A reused keep-alive connection may simply have been closed by
+                // the server: always reconnect once in that case.
+                // For internal_error(80) (v1.3) BouncyCastle hit a transient
+                // client-side RuntimeException during the handshake or while
+                // reading the response: retry on a fresh socket while the
+                // per-client retry budget lasts.
+                if (internal) {
+                    if (internalRetriesLeft <= 0) {
+                        throw e;
+                    }
+                    internalRetriesLeft--;
+                } else if (!reused) {
+                    throw e;
+                }
+                reused = false;
             }
         }
     }
@@ -196,10 +255,7 @@ public final class TlsHttpClient {
         try {
             connectWith(preferredCipherSuites);
         } catch (IOException e) {
-            if (!isCipherRejection(e)
-                    || fallbackCipherSuites == null
-                    || fallbackCipherSuites.length == 0
-                    || fallbackCipherSuites == preferredCipherSuites) {
+            if (!isCipherRejection(e) || !hasFallbackList()) {
                 throw e;
             }
             // The server rejected every preferred suite with a TLS alert:
@@ -207,6 +263,29 @@ public final class TlsHttpClient {
             close();
             connectWith(fallbackCipherSuites);
         }
+    }
+
+    private boolean hasFallbackList() {
+        return fallbackCipherSuites != null
+                && fallbackCipherSuites.length > 0
+                && fallbackCipherSuites != preferredCipherSuites;
+    }
+
+    /**
+     * True for {@code TlsFatalAlert: internal_error(80)} (client-side runtime
+     * failure inside BouncyCastle) and for an internal_error alert sent by the
+     * server - both are worth one immediate retry on a new connection.
+     */
+    static boolean isInternalError(IOException e) {
+        short d = -1;
+        if (e instanceof TlsFatalAlert) {
+            d = ((TlsFatalAlert) e).getAlertDescription();
+        } else if (e instanceof TlsFatalAlertReceived) {
+            d = ((TlsFatalAlertReceived) e).getAlertDescription();
+        } else {
+            return false;
+        }
+        return d == AlertDescription.internal_error;
     }
 
     private void connectWith(int[] cipherSuites) throws IOException {
@@ -485,7 +564,7 @@ public final class TlsHttpClient {
         private final int[] cipherSuites;
 
         SamTlsClient(String host, int[] cipherSuites) {
-            super(new BcTlsCrypto(new SecureRandom()));
+            super(new BcTlsCrypto(sharedRandom()));
             this.host = host;
             this.cipherSuites = cipherSuites;
         }

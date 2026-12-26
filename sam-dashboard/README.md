@@ -5,7 +5,7 @@
 
 미리보기: [`docs/preview-portrait-v6.png`](docs/preview-portrait-v6.png) (758×1024 세로 v6 디자인)
 
-현재 버전: **v1.2** (`versionCode 3`) — v1.1 실기에서 유일하게 실패한 `공포탐욕`을 고쳤습니다: TLS 암호군 AES-128-GCM-SHA256 우선 제시(+ 필요한 경우에만 넓은 폴백), 20초 타임아웃·1회 재시도, 설정 창에 실패 `상세:` 표시.
+현재 버전: **v1.3** (`versionCode 4`) — v1.2 실기에서 `코스피·S&P 500·업비트·공포탐욕`이 `TlsFatalAlert: internal_error(80)`로 실패한 문제를 고쳤습니다: 실패의 원인(예외 cause 사슬 + 최상단 스택 프레임)을 설정 창 `상세:` 줄에 표시, `internal_error(80)` 자동 재시도(새 소켓, 연결당 최대 2회), 프로세스 공유 `SecureRandom`, Wi-Fi 연결 직후 라우팅 안정화 대기 + TCP 연결 확인("Network is unreachable" 수정).
 
 ## 화면 구성 (세로 v6)
 
@@ -50,6 +50,8 @@ Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-al
 - **암호군(cipher suite) 정책 (v1.2)**: 먼저 **AES-128-GCM-SHA256 계열 두 개**(`ECDHE-RSA-AES128-GCM-SHA256`, `ECDHE-ECDSA-AES128-GCM-SHA256`)만 제시하고, 서버가 TLS alert(`handshake_failure` 등)로 거절할 때만 넓은 목록(AES-256-GCM·CBC·RSA)으로 한 번 더 시도합니다.
   - 2013 sam 실기(v1.1)에서 AES-128-GCM-SHA256을 쓰는 Yahoo·업비트·바이낸스는 정상, **`api.alternative.me`만 실패**했는데 이 서버는 TLS 1.2 협상에서 `ECDHE-RSA-AES256-GCM-SHA384`를 고릅니다(서버 쪽 cipher preference가 켜져 있어 클라이언트 제시 순서와 무관하게 AES-256-GCM을 선택). AES-128-GCM만 제시하면 이 서버도 `ECDHE-RSA-AES128-GCM-SHA256`을 받아들입니다(openssl 및 앱 TLS 클라이언트로 확인).
   - 공포·탐욕 요청은 타임아웃 20초에 **1회 재시도**(400ms 간격)를 더합니다.
+- **`internal_error(80)` 대응 (v1.3)**: BouncyCastle은 핸드셰이크/레코드 처리 중 `RuntimeException`이 나면 `TlsFatalAlert(AlertDescription.internal_error)`(80)로 감싸 던집니다. v1.2 실기에서 이것이 일부 호스트에서만 간헐적으로 나와(같은 실행에서 바이낸스·Yahoo 환율은 성공) 연결을 새 소켓으로 다시 맺어 **최대 2회 자동 재시도**합니다(`TlsHttpClient.get()`, 클라이언트(연결)당 재시도 예산 2회). 진짜 원인은 예외의 `getCause()`에 있으므로 설정 창 `상세:`에 `TlsFatalAlert: internal_error(80) [...] <- IllegalArgumentException: ... [...]`처럼 cause 사슬과 각 예외의 최상단 스택 프레임(`클래스.메서드:줄번호`)을 함께 표시합니다.
+- **SecureRandom 공유 (v1.3)**: v1.2는 연결마다 `new SecureRandom()`을 만들었습니다. Android 2.3의 기본 SHA1PRNG는 첫 사용 때 시드를 모으므로, 프로세스당 한 번만 만들고 `/dev/urandom`으로 한 번 시드해 모든 핸드셰이크가 공유합니다.
 
 ## 폴더 구조
 
@@ -63,12 +65,13 @@ sam-dashboard/
 ├── src/com/interlayernoise/samdashboard/
 │   ├── DashboardActivity.java        # 화면·설정 창(절전 모드, 와이파이 토글, PC 중계 주소, 오류 상세), 캐시 표시, 메뉴
 │   ├── RefreshService.java           # IntentService 갱신 워커: PARTIAL_WAKE_LOCK(90초 안전 타임아웃),
-│   │                                 #   와이파이 잠깐 켜기/끄기, Fetcher 실행, 캐시·오류·오류 상세 저장, 30분 알람 체인, 브로드캐스트
+│   │                                 #   와이파이 잠깐 켜기/끄기, Wi-Fi 안정화 대기+TCP 확인(v1.3), Fetcher 실행,
+│   │                                 #   캐시·오류·오류 상세 저장, 30분 알람 체인, 브로드캐스트
 │   ├── RefreshAlarmReceiver.java     # ELAPSED_REALTIME_WAKEUP 알람 수신 + AlarmManager.set 체인 스케줄러
 │   ├── DashboardView.java            # 758×1024 v6 레이아웃을 Canvas로 그리는 커스텀 뷰
 │   ├── DashboardData.java            # 값 파싱 + 모든 표시 문자열 포맷
 │   ├── Fetcher.java                  # 각 API 호출 → 표준 JSON 조각(부분 실패 허용), 실패 사유 문자열
-│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트(AES-128-GCM 우선)
+│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트(AES-128-GCM 우선, internal_error(80) 재시도, SecureRandom 공유)
 │   └── JsonUtil.java                 # org.json null-safe 도우미 + 부분 병합(merge)
 ├── tools/relocate_bc.py              # BouncyCastle → sam.bc.* 재패키징 + 클래스 축소
 ├── relay/sam_relay.py                # (선택) PC 중계 서버 — PC가 대신 받아 http://PC:8080/data.json 제공
@@ -168,7 +171,8 @@ bash sam-dashboard/build.sh
 
 - **새로고침**: 헤더 오른쪽 검정 `새로고침` 버튼 탭 (또는 메뉴 버튼 → `지금 새로고침`). 갱신을 즉시 요청하며, `갱신 때만 와이파이 켜기`가 켜져 있고 와이파이가 꺼져 있으면 잠깐 켰다가 받아온 뒤 다시 끕니다.
 - **설정 창**: 헤더 왼쪽 날짜/제목 부분 탭 (또는 메뉴 버튼 → `설정 (절전 · PC 중계)`).
-  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보이고, **실패한 항목이 있으면 그 아래 `상세:` 줄에 `공포탐욕: IOException: ...` 처럼 예외 이름과 짧은 메시지가 최대 600자까지 표시됩니다(v1.2).** 아래 두 가지를 켜고 끌 수 있습니다.
+  설정 창에 마지막 시도 시각과 상태(정상 / 일부 실패 항목 / 모두 실패)가 함께 보이고, **실패한 항목이 있으면 그 아래 `상세:` 줄에 예외 이름·메시지·원인(cause) 사슬·최상단 스택 프레임이 최대 700자까지 표시됩니다(v1.3).**
+  예: `공포탐욕: TlsFatalAlert: internal_error(80) [sam.bc.tls.TlsProtocol.safeReadRecord] <- IllegalArgumentException: ... [sam.bc...]` 아래 두 가지를 켜고 끌 수 있습니다.
   - **`절전 모드 (딥슬립 허용)`** — 기본 켜짐. 켜면 `FLAG_KEEP_SCREEN_ON`을 걸지 않아 화면이 꺼지고, 꺼진 동안에도 30분마다 알람으로 깨어나 갱신합니다. 끄면 화면이 항상 켜진 채로 유지됩니다(sam 펌웨어 기본 화면보호기가 대시보드 위에 덮이는 경우의 대비).
   - **`갱신 때만 와이파이 켜기`** — 기본 켜짐. 갱신할 때만 와이파이를 켰다가 끝나면 끕니다. 끄면 와이파이를 건드리지 않습니다.
 - **PC 중계 주소**: 같은 설정 창의 입력 칸(기존과 동일). 비워 두면 기기에서 직접 https 로 연결합니다.
@@ -179,7 +183,7 @@ bash sam-dashboard/build.sh
 1. `AlarmManager.set(ELAPSED_REALTIME_WAKEUP, now + 30분, PendingIntent)` — `setExact`/`setWindow`/`setAndAllowWhileIdle` 은 API 10 에 없으므로 쓰지 않습니다.
 2. 알람 → `RefreshAlarmReceiver` → `RefreshService`(`IntentService`).
 3. `PARTIAL_WAKE_LOCK` 을 `acquire(90_000)` 로 잡고(안전 타임아웃 90초) `finally` 에서 해제합니다.
-4. `갱신 때만 와이파이 켜기`가 켜져 있으면: 와이파이가 꺼져 있을 때 `setWifiEnabled(true)` 로 켜고, `ConnectivityManager` 로 최대 25초까지 연결을 기다립니다.
+4. `갱신 때만 와이파이 켜기`가 켜져 있으면: 와이파이가 꺼져 있을 때 `setWifiEnabled(true)` 로 켜고, `ConnectivityManager` 로 최대 25초까지 연결을 기다립니다. 연결이 잡히면(v1.3) **1.5초 더 기다려 라우팅/DNS가 자리 잡게 한 뒤 `api.open-meteo.com:80`에 실제 TCP 연결이 열리는지 확인**하고, 안 열리면 25초 한도 안에서 0.5초 간격으로 다시 확인합니다.
 5. `Fetcher` 로 갱신(PC 중계 우선 → 직접 연결) → `SharedPreferences` 캐시·상태 저장 → `ACTION_REFRESHED` 브로드캐스트로 화면 갱신 → 화면이 꺼져 있던 경우 다음에 켤 때(`onResume`) 캐시를 다시 읽어 표시.
 6. `finally`: 와이파이를 다시 끄고(우리가 켰을 때, 또는 절전 모드 + 와이파이 토글이 켜져 있을 때), 다음 알람을 30분 뒤로 걸고, 웨이크 락을 해제합니다.
 
@@ -215,7 +219,7 @@ python3 sam-dashboard/relay/sam_relay.py            # 기본 포트 8080
 
 ## 알아 둘 점 / 한계
 
-- **실기 검증**: v1.1은 2013 교보 sam 실기에서 날씨·미세먼지·4일 예보·환율 4종·코스피·S&P 500·업비트·바이낸스·김프·500일 룰이 모두 정상이고 `공포탐욕`만 실패했습니다. v1.2는 그 원인(서버가 고르는 AES-256-GCM-SHA384)을 피하도록 AES-128-GCM-SHA256만 먼저 제시하는 수정이며, **v1.2 APK의 실기 재확인은 아직 받지 못했습니다.** 만에 하나 `공포탐욕`이 또 실패하면 날짜 부분을 탭해 설정 창의 `상세:` 줄에 찍히는 예외 이름·메시지를 그대로 알려 주세요.
+- **실기 검증**: v1.1은 2013 교보 sam 실기에서 날씨·미세먼지·4일 예보·환율 4종·코스피·S&P 500·업비트·바이낸스·김프·500일 룰이 모두 정상이고 `공포탐욕`만 실패했습니다. v1.2는 암호군을 AES-128-GCM만 제시하도록 바꿔 실기에서 바이낸스·Yahoo 환율은 성공했지만, 코스피·S&P 500·업비트·공포탐욕이 `TlsFatalAlert: internal_error(80)`로 실패했습니다(첫 실행 08:52는 Wi-Fi가 아직 라우팅되기 전이라 `Network is unreachable`). v1.3은 그 실패의 원인을 화면(`상세:`의 cause 사슬·스택 프레임)에 남기고, `internal_error(80)` 재시도·공유 SecureRandom·Wi-Fi 안정화 대기+TCP 확인으로 대응하며, **v1.3 APK의 실기 재확인은 아직 받지 못했습니다.** 또 실패하면 날짜 부분을 탭해 설정 창의 `상세:` 줄 문구를 그대로 알려 주세요.
 - **v1.1 실기 결과 없이 고친 부분**: `DashboardView.java`(v6 레이아웃·대비)는 사용자 확인("실제론 잘 보여")에 따라 v1.1과 한 글자도 바꾸지 않았습니다.
 - **딥슬립 모드 참고**: (1) 알람은 앱을 한 번 실행해야 걸리며, 재부팅하면 풀립니다(다시 앱을 열면 `onResume` 에서 자동 재예약). (2) 화면이 꺼진 동안 알람이 갱신해도 E-Ink 화면은 다음에 전원을 켤 때(`onResume`) 새 값으로 그려집니다. (3) sam 펌웨어의 기본 화면보호기/절전 이미지가 대시보드 위에 덮인다면 설정에서 `절전 모드 (딥슬립 허용)`를 끄세요(대신 화면이 계속 켜짐). (4) 와이파이를 켜고 연결되는 데 최대 25초, 전체 갱신에 수십 초가 걸릴 수 있으며 그동안은 `PARTIAL_WAKE_LOCK`(최대 90초)이 CPU 를 깨워 둡니다.
 - 첫 실행 직후 데이터가 들어오기 전에는 `—` 자리표시자가 보입니다. 첫 갱신은 기기 성능에 따라 수십 초 걸릴 수 있습니다(그동안 `불러오는 중…` 표시, 이전 데이터 유지).
