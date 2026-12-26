@@ -37,8 +37,16 @@ import android.os.SystemClock;
  *     cache + error state + attempt time to SharedPreferences and broadcasts
  *     {@link #ACTION_REFRESHED} so the dashboard can redraw
  *  4. in finally: turns Wi-Fi back off (when we enabled it, or when deep sleep
- *     mode is ON and autoWifi is ON), chains the next alarm 30 minutes later
- *     and releases the wake lock.
+ *     mode is ON and autoWifi is ON), chains the next alarm 30 minutes later,
+ *     releases the wake lock, clears the in-progress flag and broadcasts
+ *     {@link #ACTION_REFRESHED} again (v1.4: this ALWAYS happens, so the UI
+ *     can never stay on "갱신 중…" after a run)
+ *
+ * v1.4 (stuck "갱신 중…"): only ONE refresh runs at a time - overlapping
+ * requests (launch + manual tap + alarm, repeated taps) are dropped while a run
+ * is already queued/running. A run still marked in-progress after
+ * {@link #STALE_RUN_MS} is treated as dead, and the persisted run marker is
+ * cleared on DashboardActivity.onResume when nothing is actually running.
  */
 public class RefreshService extends IntentService {
 
@@ -52,6 +60,8 @@ public class RefreshService extends IntentService {
     public static final String KEY_DEEP_SLEEP = "deep_sleep";
     public static final String KEY_AUTO_WIFI = "auto_wifi";
     public static final String KEY_NEXT_ALARM = "next_alarm_wall";
+    /** v1.4: wall-clock ms when the active refresh run began (0 = idle). */
+    public static final String KEY_REFRESH_STARTED = "refresh_started_wall";
 
     public static final String ACTION_REFRESHED = "com.interlayernoise.samdashboard.REFRESHED";
     public static final String EXTRA_TRIGGER = "trigger";
@@ -94,44 +104,125 @@ public class RefreshService extends IntentService {
     /** Direct sources: 날씨, 미세먼지, 환율, 코스피, S&P 500, 업비트, 바이낸스, 공포탐욕 */
     private static final int DIRECT_SOURCES = 8;
 
+    /**
+     * v1.4: a refresh that has been "in progress" for longer than this is
+     * treated as dead so the dashboard never sticks on "갱신 중…".
+     */
+    static final long STALE_RUN_MS = 120L * 1000L;
+
+    /** Guards the in-progress flag: one refresh at a time, overlapping requests deduped. */
+    private static final Object RUN_LOCK = new Object();
+
     /** True from the moment a refresh is requested until the worker finishes. */
-    private static volatile boolean running;
+    private static boolean inProgress;
+    private static long runStartedWall;
+
+    /** Package-private test hook: wall-clock override (0 = System.currentTimeMillis()). */
+    static volatile long testWallClock;
+
+    static long wallNow() {
+        long t = testWallClock;
+        return t != 0L ? t : System.currentTimeMillis();
+    }
 
     public RefreshService() {
         super("sam-refresh");
     }
 
+    /**
+     * True while a refresh is really in progress. A leftover flag older than
+     * {@link #STALE_RUN_MS} is reported as not running (v1.4).
+     */
     public static boolean isRunning() {
-        return running;
+        synchronized (RUN_LOCK) {
+            return isRunningLocked();
+        }
     }
 
-    /** Queues a refresh in this service (same path for alarm, button and launch). */
-    public static void start(Context context, String trigger) {
-        running = true;
+    private static boolean isRunningLocked() {
+        if (!inProgress) {
+            return false;
+        }
+        long started = runStartedWall;
+        return started == 0L || wallNow() - started <= STALE_RUN_MS;
+    }
+
+    /**
+     * Queues a refresh in this service (same path for alarm, button and launch).
+     *
+     * v1.4: while a refresh is already queued/running the request is dropped so
+     * runs never stack up (that is what made "갱신 중…" linger). Returns true
+     * when this call actually queued a run.
+     */
+    public static boolean start(Context context, String trigger) {
+        synchronized (RUN_LOCK) {
+            if (isRunningLocked()) {
+                return false;
+            }
+            inProgress = true;
+            runStartedWall = wallNow();
+        }
         try {
             Intent i = new Intent(context, RefreshService.class);
             i.putExtra(EXTRA_TRIGGER, trigger);
             context.startService(i);
+            return true;
         } catch (Throwable t) {
-            running = false;
+            synchronized (RUN_LOCK) {
+                inProgress = false;
+                runStartedWall = 0L;
+            }
+            return false;
         }
+    }
+
+    /**
+     * v1.4: clears the persisted "refresh started" marker when no refresh is
+     * actually running any more (process killed mid-run, dead run without its
+     * finally, ...). Called from DashboardActivity.onResume so a stale marker
+     * can never leave "갱신 중…" on screen. Returns true if it cleared one.
+     */
+    static boolean clearStaleRunningMarker(SharedPreferences prefs) {
+        if (prefs == null) {
+            return false;
+        }
+        long started = prefs.getLong(KEY_REFRESH_STARTED, 0L);
+        if (started == 0L) {
+            return false;
+        }
+        if (isRunning() && wallNow() - started <= STALE_RUN_MS) {
+            return false; // genuinely running right now
+        }
+        prefs.edit().putLong(KEY_REFRESH_STARTED, 0L).commit();
+        return true;
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        running = true;
+        synchronized (RUN_LOCK) {
+            if (!inProgress) {
+                inProgress = true;
+                runStartedWall = wallNow();
+            }
+        }
     }
 
     @Override
     public void onDestroy() {
-        running = false;
+        synchronized (RUN_LOCK) {
+            inProgress = false;
+            runStartedWall = 0L;
+        }
         super.onDestroy();
     }
 
     @Override
     protected void onHandleIntent(Intent intent) {
-        running = true;
+        synchronized (RUN_LOCK) {
+            inProgress = true;
+            runStartedWall = wallNow();
+        }
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         WifiManager wm = (WifiManager) getSystemService(WIFI_SERVICE);
@@ -153,6 +244,11 @@ public class RefreshService extends IntentService {
         boolean weEnabledWifi = false;
 
         sendRefreshedBroadcast(); // let a visible dashboard show "갱신 중…"
+        try {
+            prefs.edit().putLong(KEY_REFRESH_STARTED, wallNow()).commit();
+        } catch (Throwable ignore) {
+            // ignore
+        }
 
         try {
             if (autoWifi && wm != null) {
@@ -197,6 +293,11 @@ public class RefreshService extends IntentService {
                 // ignore
             }
         } finally {
+            try {
+                prefs.edit().putLong(KEY_REFRESH_STARTED, 0L).commit();
+            } catch (Throwable ignore) {
+                // ignore
+            }
             if (autoWifi && wm != null && (weEnabledWifi || deepSleep)) {
                 try {
                     wm.setWifiEnabled(false);
@@ -218,7 +319,12 @@ public class RefreshService extends IntentService {
                     // ignore
                 }
             }
-            running = false;
+            synchronized (RUN_LOCK) {
+                inProgress = false;
+                runStartedWall = 0L;
+            }
+            // Always broadcast here (even after a Throwable / error state):
+            // this is what clears "갱신 중…" on the dashboard (v1.4).
             sendRefreshedBroadcast();
         }
     }

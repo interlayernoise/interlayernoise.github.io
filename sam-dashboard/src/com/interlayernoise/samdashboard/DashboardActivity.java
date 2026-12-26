@@ -92,6 +92,13 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
                 receiverRegistered = false;
             }
         }
+        // v1.4: a leftover "refresh running" marker (process killed mid-refresh)
+        // must not leave "갱신 중…" on screen if nothing is actually running.
+        try {
+            RefreshService.clearStaleRunningMarker(prefs);
+        } catch (Throwable ignore) {
+            // ignore
+        }
         // Always redraw the latest cached values: the alarm may have refreshed
         // while the screen was asleep.
         loadCache();
@@ -168,6 +175,8 @@ public class DashboardActivity extends Activity implements DashboardView.Listene
     }
 
     private String statusSuffix() {
+        // RefreshService.isRunning() (v1.4) is false for a stale in-progress
+        // flag (older than STALE_RUN_MS), so "갱신 중…" can never stick.
         if (RefreshService.isRunning()) {
             return hasCache ? "갱신 중…" : "불러오는 중…";
         }

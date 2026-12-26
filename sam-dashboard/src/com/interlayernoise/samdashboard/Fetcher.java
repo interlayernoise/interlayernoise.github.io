@@ -38,9 +38,9 @@ public final class Fetcher {
     public static final String FNG_URL = "https://api.alternative.me/fng/?limit=2";
     public static final String YAHOO_HOST = "query1.finance.yahoo.com";
 
-    static final int TIMEOUT_MS = 15000;
-    /** 공포탐욕 (api.alternative.me): far-away server + one retry -> slightly longer timeout. */
-    static final int FNG_TIMEOUT_MS = 20000;
+    static final int TIMEOUT_MS = 12000;
+    /** 공포탐욕 (api.alternative.me): 12s timeout (v1.4, was 20s) + 1 retry max. */
+    static final int FNG_TIMEOUT_MS = 12000;
 
     private Fetcher() {
     }
@@ -375,7 +375,14 @@ public final class Fetcher {
         return out;
     }
 
-    /** Fear & Greed: one retry on a transient failure (timeout / TLS alert / server hiccup). */
+    /**
+     * Fear & Greed: at most 1 retry (2 attempts total) on a transient failure.
+     *
+     * v1.4: TlsHttpClient already retries bad_record_mac(20) / internal_error(80)
+     * once on a fresh connection, so those alerts are NOT retried again here
+     * (that would be up to 4 connections). Timeouts and other transient errors
+     * still get the one retry.
+     */
     public static JSONObject fetchFng() throws Exception {
         Exception first = null;
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -384,6 +391,9 @@ public final class Fetcher {
             } catch (Exception e) {
                 if (first == null) {
                     first = e;
+                }
+                if (e instanceof IOException && TlsHttpClient.isRetryableAlert((IOException) e)) {
+                    break; // already retried once inside TlsHttpClient
                 }
                 if (attempt == 0) {
                     try {

@@ -43,6 +43,18 @@ import sam.bc.tls.crypto.impl.bc.BcTlsCrypto;
  * Certificate chains are not verified: the app only reads public read-only
  * JSON (weather, exchange rates, index quotes, crypto tickers). Android 2.3's
  * system CA store is too old for Let's Encrypt-style chains anyway.
+ *
+ * v1.4 (Dalvik JIT bad_record_mac(20)):
+ *  - The app manifest now sets android:vmSafeMode="true" (see
+ *    AndroidManifest.xml), which disables the buggy Android 2.3 Dalvik JIT for
+ *    this app, so BouncyCastle's table-driven GHASH/GCM is no longer
+ *    miscompiled once it gets hot.
+ *  - On top of that, hosts verified to accept AES-128-CBC are served over
+ *    TLS_ECDHE_*_WITH_AES_128_CBC_* first (CBC never touches GHASH/GCM at all
+ *    and is cheap on a 2013 CPU). If the server rejects CBC with a handshake
+ *    alert, connect() automatically falls back to AES-128-GCM.
+ *  - A retryable TLS alert (internal_error(80) or bad_record_mac(20)) is
+ *    retried at most once (2 attempts total instead of v1.3's 3).
  */
 public final class TlsHttpClient {
 
@@ -50,7 +62,7 @@ public final class TlsHttpClient {
             "Mozilla/5.0 (Linux; U; Android 2.3.3; ko-kr) samDashboard/1.0";
 
     /**
-     * TLS 1.2 cipher suites offered FIRST - only the AES-128-GCM-SHA256 suites.
+     * TLS 1.2 cipher suites offered FIRST by default: only AES-128-GCM-SHA256.
      *
      * v1.2 fix: on the 2013 Kyobo sam the AES-128-GCM-SHA256 suites work
      * (Yahoo = ECDHE-ECDSA-AES128-GCM-SHA256, Upbit/Binance =
@@ -61,30 +73,56 @@ public final class TlsHttpClient {
      * suites makes api.alternative.me choose ECDHE-RSA-AES128-GCM-SHA256
      * (verified with openssl s_client and the sam TLS client).
      */
-    static final int[] PREFERRED_CIPHER_SUITES = new int[] {
+    static final int[] GCM128_CIPHER_SUITES = new int[] {
             CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
             CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
     };
 
     /**
-     * Wider fallback list, tried only when the server rejects every preferred
-     * suite with a TLS alert (e.g. a server that only speaks AES-256/CBC).
+     * AES-128-CBC suites (v1.4): no GHASH/GCM lookup tables at all.
+     *
+     * Live probe 2026-12-26 with this same BouncyCastle 1.77 client (TLS 1.2):
+     *  - query1.finance.yahoo.com : CBC rejected (handshake_failure); 128-GCM/ECDSA works
+     *  - api.upbit.com            : CBC rejected (handshake_failure); 128-GCM/RSA works
+     *  - data-api.binance.vision  : ECDHE-RSA-AES128-CBC-SHA256 accepted -> CBC first
+     *  - api.alternative.me       : ECDHE-RSA-AES128-CBC-SHA256 accepted at the moment,
+     *                               but kept on 128-GCM (v1.2/v1.3 verified path); CBC
+     *                               is its fallback
+     * AES-256-GCM-SHA384 is never offered (it failed on the real sam in v1.1/v1.2).
      */
-    static final int[] FALLBACK_CIPHER_SUITES = new int[] {
-            CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+    static final int[] CBC128_CIPHER_SUITES = new int[] {
+            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
             CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
-            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384,
+            CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA,
             CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
-            CipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
-            CipherSuite.TLS_RSA_WITH_AES_128_GCM_SHA256,
-            CipherSuite.TLS_RSA_WITH_AES_256_GCM_SHA384,
-            CipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA256,
-            CipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA,
-            CipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA,
     };
+
+    /** Old name kept: the AES-128-GCM list offered first for GCM-only hosts. */
+    static final int[] PREFERRED_CIPHER_SUITES = GCM128_CIPHER_SUITES;
+
+    /**
+     * Fallback list, tried only when the server rejects every preferred suite
+     * with a TLS alert: the other family (CBC hosts fall back to 128-GCM,
+     * GCM hosts fall back to 128-CBC).
+     */
+    static final int[] FALLBACK_CIPHER_SUITES = CBC128_CIPHER_SUITES;
+
+    /** True for hosts verified to accept TLS_ECDHE_*_WITH_AES_128_CBC_SHA(256). */
+    static boolean prefersCbc(String host) {
+        if (host == null) {
+            return false;
+        }
+        String h = host.toLowerCase(Locale.US);
+        return h.equals("data-api.binance.vision") || h.endsWith(".binance.vision");
+    }
+
+    static int[] preferredSuitesFor(String host) {
+        return prefersCbc(host) ? CBC128_CIPHER_SUITES : GCM128_CIPHER_SUITES;
+    }
+
+    static int[] fallbackSuitesFor(String host) {
+        return prefersCbc(host) ? GCM128_CIPHER_SUITES : CBC128_CIPHER_SUITES;
+    }
 
     /**
      * One SecureRandom for the whole process, shared by every handshake.
@@ -140,21 +178,29 @@ public final class TlsHttpClient {
     private final int[] preferredCipherSuites;
     private final int[] fallbackCipherSuites;
 
-    /** v1.3: how many internal_error(80) retries one client instance may spend. */
-    static final int MAX_INTERNAL_RETRIES = 2;
-    private int internalRetriesLeft = MAX_INTERNAL_RETRIES;
+    /**
+     * v1.4: how many retryable-alert retries one client instance may spend.
+     * internal_error(80) and bad_record_mac(20) are retried at most ONCE
+     * (2 attempts total). v1.3 allowed 2 retries (3 attempts), which is what
+     * dragged a refresh on for minutes.
+     */
+    static final int MAX_ALERT_RETRIES = 1;
+    private int alertRetriesLeft = MAX_ALERT_RETRIES;
 
     private Socket socket;
     private TlsClientProtocol protocol;
     private InputStream in;
     private OutputStream out;
 
+    /** v1.4: cipher suite negotiated on the current/last connection (-1 = none). */
+    private volatile int negotiatedCipherSuite = -1;
+
     private final byte[] buf = new byte[8192];
     private int bufPos;
     private int bufLen;
 
     public TlsHttpClient(String host, int port, int timeoutMs) {
-        this(host, port, timeoutMs, PREFERRED_CIPHER_SUITES, FALLBACK_CIPHER_SUITES);
+        this(host, port, timeoutMs, preferredSuitesFor(host), fallbackSuitesFor(host));
     }
 
     /** Tests / callers can override the suite lists (package-private). */
@@ -208,24 +254,27 @@ public final class TlsHttpClient {
                 throw e;
             } catch (IOException e) {
                 close();
-                boolean internal = isInternalError(e);
+                boolean retryable = isRetryableAlert(e);
                 // A reused keep-alive connection may simply have been closed by
                 // the server: always reconnect once in that case.
-                // For internal_error(80) (v1.3) BouncyCastle hit a transient
-                // client-side RuntimeException during the handshake or while
-                // reading the response: retry on a fresh socket while the
-                // per-client retry budget lasts.
-                if (internal) {
-                    if (internalRetriesLeft <= 0) {
+                // For internal_error(80) / bad_record_mac(20) (v1.4) retry once
+                // on a fresh socket while the per-client retry budget lasts.
+                if (retryable) {
+                    if (alertRetriesLeft <= 0) {
                         throw e;
                     }
-                    internalRetriesLeft--;
+                    alertRetriesLeft--;
                 } else if (!reused) {
                     throw e;
                 }
                 reused = false;
             }
         }
+    }
+
+    /** TLS cipher suite id negotiated on the current/last connection (-1 if none). */
+    int negotiatedCipherSuite() {
+        return negotiatedCipherSuite;
     }
 
     public synchronized void close() {
@@ -272,20 +321,30 @@ public final class TlsHttpClient {
     }
 
     /**
-     * True for {@code TlsFatalAlert: internal_error(80)} (client-side runtime
-     * failure inside BouncyCastle) and for an internal_error alert sent by the
-     * server - both are worth one immediate retry on a new connection.
+     * True for the two TLS alerts worth one fresh-connection retry:
+     *  - internal_error(80): a client-side RuntimeException inside BouncyCastle
+     *    (or an internal_error alert sent by the server)
+     *  - bad_record_mac(20): the peer rejected our record MAC - on the 2013 sam
+     *    this was the Dalvik JIT corrupting the GHASH/GCM tag (v1.3 screenshot)
      */
+    static boolean isRetryableAlert(IOException e) {
+        short d = alertDescription(e);
+        return d == AlertDescription.internal_error || d == AlertDescription.bad_record_mac;
+    }
+
+    /** Kept from v1.3: true for internal_error(80) only. */
     static boolean isInternalError(IOException e) {
-        short d = -1;
+        return alertDescription(e) == AlertDescription.internal_error;
+    }
+
+    private static short alertDescription(IOException e) {
         if (e instanceof TlsFatalAlert) {
-            d = ((TlsFatalAlert) e).getAlertDescription();
-        } else if (e instanceof TlsFatalAlertReceived) {
-            d = ((TlsFatalAlertReceived) e).getAlertDescription();
-        } else {
-            return false;
+            return ((TlsFatalAlert) e).getAlertDescription();
         }
-        return d == AlertDescription.internal_error;
+        if (e instanceof TlsFatalAlertReceived) {
+            return ((TlsFatalAlertReceived) e).getAlertDescription();
+        }
+        return -1;
     }
 
     private void connectWith(int[] cipherSuites) throws IOException {
@@ -294,7 +353,8 @@ public final class TlsHttpClient {
             s.connect(new InetSocketAddress(host, port), timeoutMs);
             s.setSoTimeout(timeoutMs);
             TlsClientProtocol p = new TlsClientProtocol(s.getInputStream(), s.getOutputStream());
-            p.connect(new SamTlsClient(host, cipherSuites));
+            negotiatedCipherSuite = -1;
+            p.connect(new SamTlsClient(this, host, cipherSuites));
             socket = s;
             protocol = p;
             in = p.getInputStream();
@@ -560,13 +620,19 @@ public final class TlsHttpClient {
      * TLS 1.2 client with no chain verification (public read-only JSON only).
      */
     static final class SamTlsClient extends DefaultTlsClient {
+        private final TlsHttpClient owner;
         private final String host;
         private final int[] cipherSuites;
 
-        SamTlsClient(String host, int[] cipherSuites) {
+        SamTlsClient(TlsHttpClient owner, String host, int[] cipherSuites) {
             super(new BcTlsCrypto(sharedRandom()));
+            this.owner = owner;
             this.host = host;
             this.cipherSuites = cipherSuites;
+        }
+
+        public void notifySelectedCipherSuite(int cipherSuite) {
+            owner.negotiatedCipherSuite = cipherSuite;
         }
 
         public ProtocolVersion[] getProtocolVersions() {

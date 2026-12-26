@@ -5,7 +5,7 @@
 
 미리보기: [`docs/preview-portrait-v6.png`](docs/preview-portrait-v6.png) (758×1024 세로 v6 디자인)
 
-현재 버전: **v1.3** (`versionCode 4`) — v1.2 실기에서 `코스피·S&P 500·업비트·공포탐욕`이 `TlsFatalAlert: internal_error(80)`로 실패한 문제를 고쳤습니다: 실패의 원인(예외 cause 사슬 + 최상단 스택 프레임)을 설정 창 `상세:` 줄에 표시, `internal_error(80)` 자동 재시도(새 소켓, 연결당 최대 2회), 프로세스 공유 `SecureRandom`, Wi-Fi 연결 직후 라우팅 안정화 대기 + TCP 연결 확인("Network is unreachable" 수정).
+현재 버전: **v1.4** (`versionCode 5`) — v1.3 실기에서 다시 요청 4건이 `TlsFatalAlertReceived: bad_record_mac(20)`로 실패하고 화면이 `갱신 중...`에 머문 문제를 고쳤습니다: 매니페스트에 **`android:vmSafeMode="true"`**(Android 2.3의 버그 많은 Dalvik JIT 컴파일러를 끔), CBC를 받아 주는 호스트는 **AES-128-CBC 우선**(GHASH/GCM 표를 아예 안 씀) + 거절되면 AES-128-GCM 자동 폴백, `bad_record_mac(20)`·`internal_error(80)` 재시도 **최대 1회(총 2번)**, 타임아웃 12초, **동시 갱신 중복 요청 차단 + `갱신 중…` 고착 방지**(finally 브로드캐스트·2분 stale 가드·onResume에서 잔여 마커 정리).
 
 ## 화면 구성 (세로 v6)
 
@@ -36,7 +36,7 @@
 | 코스피 / S&P 500 | Yahoo Finance (`^KS11`, `^GSPC`) | HTTPS (TLS 1.2) |
 | 업비트 BTC | `https://api.upbit.com/v1/ticker?markets=KRW-BTC` | HTTPS (TLS 1.2) |
 | 바이낸스 BTC | `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT` | HTTPS (TLS 1.2) |
-| 공포·탐욕 | `https://api.alternative.me/fng/?limit=2` | HTTPS (TLS 1.2, AES-128-GCM 강제 · 20초 타임아웃 · 1회 재시도) |
+| 공포·탐욕 | `https://api.alternative.me/fng/?limit=2` | HTTPS (TLS 1.2, AES-128-GCM 우선 · 12초 타임아웃 · 1회 재시도) |
 | 환율 대체(폴백) | `http://www.floatrates.com/daily/usd.json` | 일반 HTTP (Yahoo 실패 시, 등락률 없음) |
 
 Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-alive)** 로 묶어 보냅니다.
@@ -52,12 +52,25 @@ Yahoo Finance 요청 6개(환율 4 + 지수 2)는 **하나의 TLS 연결(keep-al
   - 공포·탐욕 요청은 타임아웃 20초에 **1회 재시도**(400ms 간격)를 더합니다.
 - **`internal_error(80)` 대응 (v1.3)**: BouncyCastle은 핸드셰이크/레코드 처리 중 `RuntimeException`이 나면 `TlsFatalAlert(AlertDescription.internal_error)`(80)로 감싸 던집니다. v1.2 실기에서 이것이 일부 호스트에서만 간헐적으로 나와(같은 실행에서 바이낸스·Yahoo 환율은 성공) 연결을 새 소켓으로 다시 맺어 **최대 2회 자동 재시도**합니다(`TlsHttpClient.get()`, 클라이언트(연결)당 재시도 예산 2회). 진짜 원인은 예외의 `getCause()`에 있으므로 설정 창 `상세:`에 `TlsFatalAlert: internal_error(80) [...] <- IllegalArgumentException: ... [...]`처럼 cause 사슬과 각 예외의 최상단 스택 프레임(`클래스.메서드:줄번호`)을 함께 표시합니다.
 - **SecureRandom 공유 (v1.3)**: v1.2는 연결마다 `new SecureRandom()`을 만들었습니다. Android 2.3의 기본 SHA1PRNG는 첫 사용 때 시드를 모으므로, 프로세스당 한 번만 만들고 `/dev/urandom`으로 한 번 시드해 모든 핸드셰이크가 공유합니다.
+- **Dalvik JIT `bad_record_mac(20)` 대응 (v1.4)**: v1.3 실기에서 앞선 요청(날씨·미세먼지·환율·바이낸스)은 성공한 뒤 나중 AES-GCM 요청들이 서버가 보낸 `TlsFatalAlertReceived: bad_record_mac(20)`으로 실패했습니다. 클라이언트가 만든 GCM 태그(레코드 MAC)가 Android 2.3 Dalvik JIT의 잘못된 컴파일로 깨진 전형적 증상입니다.
+  - **`AndroidManifest.xml` `<application android:vmSafeMode="true">`** (API 8부터 지원) — 이 앱에 한해 Dalvik JIT 컴파일을 끄고 인터프리터로 실행합니다. 컴파일된 APK의 `aapt dump xmltree`에서 `android:vmSafeMode(0x010102b8)=(type 0x12)0xffffffff`로 확인됩니다.
+  - **암호군 정책 (v1.4)** — 2026-12-26 같은 BouncyCastle 1.77 클라이언트로 4개 호스트를 직접 확인한 결과:
+    | 호스트 | CBC(`ECDHE-*-AES128-CBC-*`) | 실제 협상 (앱 기본값) |
+    | --- | --- | --- |
+    | `query1.finance.yahoo.com` | 거절(`handshake_failure`) | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` |
+    | `api.upbit.com` | 거절(`handshake_failure`) | `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` |
+    | `data-api.binance.vision` | **지원** | `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256` (**CBC 우선**) |
+    | `api.alternative.me` | 지금은 지원 | `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` (v1.2/v1.3 검증 경로 유지, CBC는 폴백) |
+    CBC를 받아 주는 **바이낸스만 `AES-128-CBC` 우선**으로 제시합니다(GHASH/GCM 표를 전혀 쓰지 않고 2013년 CPU에도 가벼움). 서버가 `handshake_failure` 등으로 거절하면 **다른 계열(AES-128-GCM 또는 CBC)로 자동 폴백**합니다. `AES-256-GCM-SHA384`는 v1.1/v1.2 실기에서 실패했으므로 어떤 목록에도 넣지 않습니다.
+  - **재시도·타임아웃 축소**: `bad_record_mac(20)`·`internal_error(80)`(양방향 alert)은 새 소켓으로 **최대 1회 재시도(총 2번 시도)**만 합니다(v1.3은 2회 재시도=3번). 연결 타임아웃은 `12000ms`(공포탐욕 포함), 공포탐욕의 자체 재시도도 alert일 때는 겹치지 않게 1회만 합니다.
+  - **`갱신 중…` 고착 방지**: 한 번에 **하나의 갱신만** 실행합니다(실행/대기 중 새 갱신 요청·새로고침 연타·알람은 버려짐). 성공·실패·예외와 무관하게 `finally`에서 진행 표시를 지우고 `ACTION_REFRESHED`를 브로드캐스트합니다. 진행 플래그가 `STALE_RUN_MS`(2분)보다 오래되면 "실행 중"으로 보지 않으며, `SharedPreferences`에 남은 진행 마커(`refresh_started_wall`)는 `DashboardActivity.onResume`에서 실제로 실행 중이 아닐 때 지워집니다.
 
 ## 폴더 구조
 
 ```
 sam-dashboard/
-├── AndroidManifest.xml               # package com.interlayernoise.samdashboard, minSdk/targetSdk 10
+├── AndroidManifest.xml               # package com.interlayernoise.samdashboard, minSdk/targetSdk 10,
+│                                     #   application android:vmSafeMode="true"(v1.4: Dalvik JIT 끔),
 │                                     #   권한: INTERNET, WAKE_LOCK, ACCESS_WIFI_STATE,
 │                                     #         CHANGE_WIFI_STATE, ACCESS_NETWORK_STATE
 ├── build.sh                          # aapt + javac + d8 + zipalign + apksigner (Gradle 없음)
@@ -66,12 +79,14 @@ sam-dashboard/
 │   ├── DashboardActivity.java        # 화면·설정 창(절전 모드, 와이파이 토글, PC 중계 주소, 오류 상세), 캐시 표시, 메뉴
 │   ├── RefreshService.java           # IntentService 갱신 워커: PARTIAL_WAKE_LOCK(90초 안전 타임아웃),
 │   │                                 #   와이파이 잠깐 켜기/끄기, Wi-Fi 안정화 대기+TCP 확인(v1.3), Fetcher 실행,
-│   │                                 #   캐시·오류·오류 상세 저장, 30분 알람 체인, 브로드캐스트
+│   │                                 #   캐시·오류·오류 상세 저장, 30분 알람 체인, 브로드캐스트,
+│   │                                 #   v1.4: 중복 갱신 차단·진행 마커·2분 stale 가드·finally에서 항상 해제/브로드캐스트
 │   ├── RefreshAlarmReceiver.java     # ELAPSED_REALTIME_WAKEUP 알람 수신 + AlarmManager.set 체인 스케줄러
 │   ├── DashboardView.java            # 758×1024 v6 레이아웃을 Canvas로 그리는 커스텀 뷰
 │   ├── DashboardData.java            # 값 파싱 + 모든 표시 문자열 포맷
 │   ├── Fetcher.java                  # 각 API 호출 → 표준 JSON 조각(부분 실패 허용), 실패 사유 문자열
-│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트(AES-128-GCM 우선, internal_error(80) 재시도, SecureRandom 공유)
+│   ├── TlsHttpClient.java            # BouncyCastle TLS 1.2 기반 초소형 HTTPS/1.1 GET 클라이언트
+│   │                                 #   (v1.4: 바이낸스 CBC 우선 + 계열 폴백, 128-GCM/CBC만, alert 재시도 1회, SecureRandom 공유)
 │   └── JsonUtil.java                 # org.json null-safe 도우미 + 부분 병합(merge)
 ├── tools/relocate_bc.py              # BouncyCastle → sam.bc.* 재패키징 + 클래스 축소
 ├── relay/sam_relay.py                # (선택) PC 중계 서버 — PC가 대신 받아 http://PC:8080/data.json 제공
@@ -184,8 +199,8 @@ bash sam-dashboard/build.sh
 2. 알람 → `RefreshAlarmReceiver` → `RefreshService`(`IntentService`).
 3. `PARTIAL_WAKE_LOCK` 을 `acquire(90_000)` 로 잡고(안전 타임아웃 90초) `finally` 에서 해제합니다.
 4. `갱신 때만 와이파이 켜기`가 켜져 있으면: 와이파이가 꺼져 있을 때 `setWifiEnabled(true)` 로 켜고, `ConnectivityManager` 로 최대 25초까지 연결을 기다립니다. 연결이 잡히면(v1.3) **1.5초 더 기다려 라우팅/DNS가 자리 잡게 한 뒤 `api.open-meteo.com:80`에 실제 TCP 연결이 열리는지 확인**하고, 안 열리면 25초 한도 안에서 0.5초 간격으로 다시 확인합니다.
-5. `Fetcher` 로 갱신(PC 중계 우선 → 직접 연결) → `SharedPreferences` 캐시·상태 저장 → `ACTION_REFRESHED` 브로드캐스트로 화면 갱신 → 화면이 꺼져 있던 경우 다음에 켤 때(`onResume`) 캐시를 다시 읽어 표시.
-6. `finally`: 와이파이를 다시 끄고(우리가 켰을 때, 또는 절전 모드 + 와이파이 토글이 켜져 있을 때), 다음 알람을 30분 뒤로 걸고, 웨이크 락을 해제합니다.
+5. `Fetcher` 로 갱신(PC 중계 우선 → 직접 연결) → `SharedPreferences` 캐시·상태 저장 → `ACTION_REFRESHED` 브로드캐스트로 화면 갱신 → 화면이 꺼져 있던 경우 다음에 켤 때(`onResume`) 캐시를 다시 읽어 표시. v1.4부터 갱신이 이미 실행/대기 중이면 새 요청(알람·버튼·앱 실행)은 겹쳐 쌓이지 않고 버려집니다.
+6. `finally`: 진행 마커를 지우고, 와이파이를 다시 끄고(우리를 켰을 때, 또는 절전 모드 + 와이파이 토글이 켜져 있을 때), 다음 알람을 30분 뒤로 걸고, 웨이크 락을 해제한 뒤 `ACTION_REFRESHED`를 다시 브로드캐스트합니다(성공·실패·예외 모두 `갱신 중…`이 반드시 지워짐).
 
 필요 권한: `INTERNET`, `WAKE_LOCK`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `ACCESS_NETWORK_STATE`.
 
@@ -219,7 +234,7 @@ python3 sam-dashboard/relay/sam_relay.py            # 기본 포트 8080
 
 ## 알아 둘 점 / 한계
 
-- **실기 검증**: v1.1은 2013 교보 sam 실기에서 날씨·미세먼지·4일 예보·환율 4종·코스피·S&P 500·업비트·바이낸스·김프·500일 룰이 모두 정상이고 `공포탐욕`만 실패했습니다. v1.2는 암호군을 AES-128-GCM만 제시하도록 바꿔 실기에서 바이낸스·Yahoo 환율은 성공했지만, 코스피·S&P 500·업비트·공포탐욕이 `TlsFatalAlert: internal_error(80)`로 실패했습니다(첫 실행 08:52는 Wi-Fi가 아직 라우팅되기 전이라 `Network is unreachable`). v1.3은 그 실패의 원인을 화면(`상세:`의 cause 사슬·스택 프레임)에 남기고, `internal_error(80)` 재시도·공유 SecureRandom·Wi-Fi 안정화 대기+TCP 확인으로 대응하며, **v1.3 APK의 실기 재확인은 아직 받지 못했습니다.** 또 실패하면 날짜 부분을 탭해 설정 창의 `상세:` 줄 문구를 그대로 알려 주세요.
+- **실기 검증**: v1.1은 2013 교보 sam 실기에서 날씨·미세먼지·4일 예보·환율 4종·코스피·S&P 500·업비트·바이낸스·김프·500일 룰이 모두 정상이고 `공포탐욕`만 실패했습니다. v1.2는 암호군을 AES-128-GCM만 제시하도록 바꿔 실기에서 바이낸스·Yahoo 환율은 성공했지만, 코스피·S&P 500·업비트·공포탐욕이 `TlsFatalAlert: internal_error(80)`로 실패했습니다(첫 실행 08:52는 Wi-Fi가 아직 라우팅되기 전이라 `Network is unreachable`). v1.3은 원인 진단(`상세:` cause 사슬)·`internal_error(80)` 재시도·공유 SecureRandom·Wi-Fi 안정화 대기+TCP 확인으로 대응했고, 실기에서 앞선 요청은 성공하지만 나중 AES-GCM 요청 4건이 `bad_record_mac(20)`으로 실패하며 화면이 `갱신 중...`에 머물렀습니다. v1.4는 그 원인(Dalvik JIT의 GCM 오염)에 맞춰 `vmSafeMode="true"`·CBC 우선/폴백·재시도 1회·타임아웃 12초·중복 차단·stale 가드로 대응하며, **v1.4 APK의 실기 재확인은 아직 받지 못했습니다.** 또 실패하면 날짜 부분을 탭해 설정 창의 `상세:` 줄 문구를 그대로 알려 주세요.
 - **v1.1 실기 결과 없이 고친 부분**: `DashboardView.java`(v6 레이아웃·대비)는 사용자 확인("실제론 잘 보여")에 따라 v1.1과 한 글자도 바꾸지 않았습니다.
 - **딥슬립 모드 참고**: (1) 알람은 앱을 한 번 실행해야 걸리며, 재부팅하면 풀립니다(다시 앱을 열면 `onResume` 에서 자동 재예약). (2) 화면이 꺼진 동안 알람이 갱신해도 E-Ink 화면은 다음에 전원을 켤 때(`onResume`) 새 값으로 그려집니다. (3) sam 펌웨어의 기본 화면보호기/절전 이미지가 대시보드 위에 덮인다면 설정에서 `절전 모드 (딥슬립 허용)`를 끄세요(대신 화면이 계속 켜짐). (4) 와이파이를 켜고 연결되는 데 최대 25초, 전체 갱신에 수십 초가 걸릴 수 있으며 그동안은 `PARTIAL_WAKE_LOCK`(최대 90초)이 CPU 를 깨워 둡니다.
 - 첫 실행 직후 데이터가 들어오기 전에는 `—` 자리표시자가 보입니다. 첫 갱신은 기기 성능에 따라 수십 초 걸릴 수 있습니다(그동안 `불러오는 중…` 표시, 이전 데이터 유지).
