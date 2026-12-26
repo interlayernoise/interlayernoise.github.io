@@ -208,7 +208,8 @@ public final class DashboardData {
 
     public String subtitle(String statusSuffix) {
         String t = updated.length() > 0 ? updated : "--:--";
-        String s = "서울 목동  ·  업데이트 " + t;
+        // v1.5: "30분 주기 갱신" label right of the update time (refresh runs every 30 min)
+        String s = "서울 목동  ·  업데이트 " + t + "  ·  30분 주기 갱신";
         if (statusSuffix != null && statusSuffix.length() > 0) {
             s = s + "  ·  " + statusSuffix;
         }

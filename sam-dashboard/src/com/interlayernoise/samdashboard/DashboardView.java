@@ -120,7 +120,16 @@ public class DashboardView extends View {
         int dow = cal.get(Calendar.DAY_OF_WEEK) - 1;
 
         drawLeft(canvas, LEFT_X, 24f, data.dateLine(year, month, day, dow), 34f, INK, true);
-        drawLeft(canvas, LEFT_X + 2f, 68f, data.subtitle(statusSuffix), 18f, MID, false);
+        // v1.5: subtitle now ends with "· 30분 주기 갱신" - shrink only if it would
+        // reach the 새로고침 button (its left edge is RIGHT_X - 110 = 614), keeping 8px gap.
+        String subtitle = data.subtitle(statusSuffix);
+        float subtitleSize = 18f;
+        float subtitleMaxW = (RIGHT_X - 110f) - 8f - (LEFT_X + 2f);
+        float subtitleW = textWidth(subtitle, subtitleSize, false);
+        if (subtitleW > subtitleMaxW) {
+            subtitleSize = Math.max(12f, subtitleSize * subtitleMaxW / subtitleW);
+        }
+        drawLeft(canvas, LEFT_X + 2f, 68f, subtitle, subtitleSize, MID, false);
         rrect(canvas, RIGHT_X - 110f, 34f, RIGHT_X, 86f, 8f, INK, 0, 0f);
         drawCenter(canvas, RIGHT_X - 55f, 46f, "새로고침", 21f, BG, false);
 
