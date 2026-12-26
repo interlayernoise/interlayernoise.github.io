@@ -33,16 +33,21 @@ public class DashboardView extends View {
     private static final float LEFT_X = 34f;
     private static final float RIGHT_X = 724f;
 
-    // ---- header button + v1.7 battery widget ---------------------------
+    // ---- header button + v1.7 battery widget (v1.8: ~70% compact size) ---
     private static final float BTN_W = 110f;          // 새로고침 button (RIGHT_X-110 .. RIGHT_X)
     private static final float BATT_GAP_BTN = 14f;    // battery widget -> 새로고침 button
-    private static final float BATT_W = 52f;          // battery body width
-    private static final float BATT_H = 30f;          // battery body height
-    private static final float BATT_NUB_W = 5f;       // terminal nub width
-    private static final float BATT_NUB_H = 12f;      // terminal nub height
-    private static final float BATT_TEXT_GAP = 8f;    // nub -> "84%"
-    private static final float BATT_TEXT_SIZE = 22f;  // "84%" text size
+    private static final float BATT_W = 36f;          // battery body width (v1.8, was 52)
+    private static final float BATT_H = 20f;          // battery body height (v1.8, was 30)
+    private static final float BATT_NUB_W = 4f;       // terminal nub width (v1.8, was 5)
+    private static final float BATT_NUB_H = 9f;       // terminal nub height (v1.8, was 12)
+    private static final float BATT_TEXT_GAP = 6f;    // nub -> "84%" (v1.8, was 8)
+    private static final float BATT_TEXT_SIZE = 16f;  // "84%" text size (v1.8, was 22)
     private static final float BATT_CY = 60f;         // centred on the button (34..86)
+    private static final float BATT_STROKE = 2f;      // body outline stroke (v1.8, was 2.5)
+    private static final float BATT_RADIUS = 3f;      // body corner radius (v1.8, was 4)
+    private static final float BATT_INSET = 3.5f;     // inner fill inset (v1.8, was 5)
+    private static final float BATT_FILL_RADIUS = 1.5f; // inner fill corner radius
+    private static final float BATT_BOLT_HALO = 2.5f; // BG halo around charging bolt (v1.8, was 3.5)
     private static final float L_COL_L = 34f;
     private static final float L_COL_R = 371f;
     private static final float R_COL_L = 387f;
@@ -134,6 +139,7 @@ public class DashboardView extends View {
         // v1.5: subtitle ends with "· 30분 주기 갱신". v1.7: its width guard now
         // stops at the battery widget's left edge (icon + "84%" + gap) rather than
         // the 새로고침 button, so the subtitle can never run into the battery.
+        // v1.8: the smaller widget pushes that edge further right (more room).
         String battLabel = data.batteryText();
         float battTextW = textWidth(battLabel, BATT_TEXT_SIZE, true);
         float battRight = RIGHT_X - BTN_W - BATT_GAP_BTN;            // 600
@@ -256,7 +262,9 @@ public class DashboardView extends View {
     /**
      * v1.7: crisp e-ink battery icon + percentage right-aligned to {@code right}
      * and vertically centred on the 새로고침 button (y 34..86 -> centre 60).
-     * Left to right: body 52x30, terminal nub 5x12, 8px gap, "84%" 22px bold.
+     * v1.8: shrunk to ~70% so it sits sleek next to 새로고침 -- body 36x20
+     * (2px stroke, 3px radius), terminal nub 4x9, 3.5px inner inset, 6px gap,
+     * "84%" 16px bold. The right edge stays at 600 (14px left of the button).
      * While charging, a lightning bolt is drawn inside the body; where the fill
      * bar is behind the bolt a BG halo knocks the fill out around it.
      */
@@ -274,16 +282,16 @@ public class DashboardView extends View {
         canvas.drawText(label, right - text.measureText(label), baseline, text);
 
         // body outline + terminal nub on the right
-        strokeRrect(canvas, bodyL, top, bodyR, bottom, 4f, INK, 2.5f);
+        strokeRrect(canvas, bodyL, top, bodyR, bottom, BATT_RADIUS, INK, BATT_STROKE);
         rect.set(bodyR, cy - BATT_NUB_H / 2f, bodyR + BATT_NUB_W, cy + BATT_NUB_H / 2f);
         fill.setColor(INK);
         canvas.drawRect(rect, fill);
 
-        // inner fill bar (5px inset: 42 x 20) proportional to the level
-        float inL = bodyL + 5f;
-        float inR = bodyR - 5f;
-        float inT = top + 5f;
-        float inB = bottom - 5f;
+        // inner fill bar (3.5px inset: 29 x 13) proportional to the level
+        float inL = bodyL + BATT_INSET;
+        float inR = bodyR - BATT_INSET;
+        float inT = top + BATT_INSET;
+        float inB = bottom - BATT_INSET;
         if (percent > 0) {
             float w = (inR - inL) * (Math.min(percent, 100) / 100f);
             if (w < 2f) {
@@ -291,7 +299,7 @@ public class DashboardView extends View {
             }
             rect.set(inL, inT, inL + w, inB);
             fill.setColor(INK);
-            canvas.drawRoundRect(rect, 2f, 2f, fill);
+            canvas.drawRoundRect(rect, BATT_FILL_RADIUS, BATT_FILL_RADIUS, fill);
         }
 
         if (charging) {
@@ -303,7 +311,7 @@ public class DashboardView extends View {
             canvas.clipRect(rect);
             buildBoltPath(cx, cy);
             stroke.setColor(BG);
-            stroke.setStrokeWidth(3.5f);
+            stroke.setStrokeWidth(BATT_BOLT_HALO);
             stroke.setStrokeJoin(Paint.Join.ROUND);
             canvas.drawPath(path, stroke);
             canvas.restore();
@@ -314,14 +322,15 @@ public class DashboardView extends View {
         }
     }
 
+    /** v1.8: bolt scaled to the 36x20 body (8x12, fits the 13px-tall inner bar). */
     private void buildBoltPath(float cx, float cy) {
         path.reset();
-        path.moveTo(cx + 2f, cy - 10f);
-        path.lineTo(cx - 6f, cy + 1f);
-        path.lineTo(cx - 0.5f, cy + 1f);
-        path.lineTo(cx - 2f, cy + 10f);
-        path.lineTo(cx + 6f, cy - 1f);
-        path.lineTo(cx + 0.5f, cy - 1f);
+        path.moveTo(cx + 1f, cy - 6f);
+        path.lineTo(cx - 4f, cy + 1f);
+        path.lineTo(cx, cy + 1f);
+        path.lineTo(cx - 1f, cy + 6f);
+        path.lineTo(cx + 4f, cy - 1f);
+        path.lineTo(cx, cy - 1f);
         path.close();
     }
 
