@@ -12,15 +12,23 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * v2.0 landscape dashboard (1024x758 design grid, portrait 758x1024 retired).
+ * v2.1 aligned landscape dashboard (1024x758 design grid, portrait 758x1024 retired).
  *
  * Left column  (non-investing): weather, fine dust, 4-day forecast, 4 FX rates
  * Right column (investing):     KOSPI / S&P 500, Upbit + Binance BTC, kimchi
  *                               premium, crypto fear & greed, 500-day rule
  *
+ * v2.1: both columns share one horizontal grid, so every row title, content
+ * band and section divider lines up left/right:
+ *   Row 1 title y=132, content 158..248 (90px), divider 265.5
+ *   Row 2 title y=281, content 309..399 (90px), divider 415.5
+ *   Row 3 title y=431, content 457..533 (76px), divider 549.5
+ *   Row 4 title y=565, content 592..726 (134px, matches DIVIDER_B)
+ *
  * All coordinates below are the exact pixel grid of
- * downloads/sam-dashboard-preview-v2.0-landscape.png (1024x758); the whole
- * canvas is scaled uniformly to the device's actual screen size (centred).
+ * downloads/sam-dashboard-preview-v2.1-aligned.png (1024x758), produced by
+ * tmp/sam-tools/render_v21_aligned_preview.py; the whole canvas is scaled
+ * uniformly to the device's actual screen size (centred).
  */
 public class DashboardView extends View {
 
@@ -47,6 +55,26 @@ public class DashboardView extends View {
     private static final float L_R = 466f;
     private static final float R_L = 506f;
     private static final float R_R = 988f;
+
+    // ---- v2.1 shared horizontal grid (identical in both columns) --------
+    private static final float ROW1_TITLE_Y = 132f;
+    private static final float ROW1_TOP = 158f;
+    private static final float ROW1_BOT = 248f;   // height 90
+    private static final float DIV1_Y = 265.5f;
+
+    private static final float ROW2_TITLE_Y = 281f;
+    private static final float ROW2_TOP = 309f;
+    private static final float ROW2_BOT = 399f;   // height 90 (same as row 1)
+    private static final float DIV2_Y = 415.5f;
+
+    private static final float ROW3_TITLE_Y = 431f;
+    private static final float ROW3_TOP = 457f;
+    private static final float ROW3_BOT = 533f;   // height 76
+    private static final float DIV3_Y = 549.5f;
+
+    private static final float ROW4_TITLE_Y = 565f;
+    private static final float ROW4_TOP = 592f;
+    private static final float ROW4_BOT = 726f;   // height 134 (matches DIVIDER_B)
 
     // ---- header button + v1.9 battery widget (v1.9 crisp pixel style) -----
     private static final float BTN_X1 = 878f;
@@ -271,78 +299,75 @@ public class DashboardView extends View {
     // -------------------------------------------------------- left column
 
     private void drawLeftColumn(Canvas canvas) {
-        // ---- weather ----
-        drawLeft(canvas, L_L, 132f, "목동 날씨 · 오늘", 16f, MID, false);
-        drawLeft(canvas, L_L, 160f, data.tempText(), 66f, INK, false);
-        drawWeatherIcon(canvas, 282f, 200f, data.hasWeather ? data.weatherCode : 0);
-        drawLeft(canvas, 328f, 178f, data.skyText(), 28f, INK, true);
-        drawLeft(canvas, 328f, 214f, data.humidityText(), 15f, MID, false);
-        drawLeft(canvas, L_L, 248f, data.minMaxText(), 17f, INK, false);
+        // ---- Row 1: weather (content y 158..248) ----
+        drawLeft(canvas, L_L, ROW1_TITLE_Y, "목동 날씨 · 오늘", 16f, MID, false);
+        drawLeft(canvas, L_L, ROW1_TOP - 5f, data.tempText(), 60f, INK, false);
+        drawWeatherIcon(canvas, 274f, 193f, data.hasWeather ? data.weatherCode : 0);
+        drawLeft(canvas, 320f, 169f, data.skyText(), 26f, INK, true);
+        drawLeft(canvas, 320f, 203f, data.humidityText(), 15f, MID, false);
+        drawLeft(canvas, L_L, 229f, data.minMaxText(), 16f, INK, false);
 
-        hLine(canvas, L_L, 282.5f, L_R, 282.5f, 1f, HAIR);
+        hLine(canvas, L_L, DIV1_Y, L_R, DIV1_Y, 1f, HAIR);
 
-        // ---- fine dust ----
-        drawLeft(canvas, L_L, 298f, "미세먼지 (목동)", 16f, MID, false);
-        drawAirBox(canvas, L_L, 246f, 324f, "PM10 미세",
+        // ---- Row 2: fine dust (content y 309..399) ----
+        drawLeft(canvas, L_L, ROW2_TITLE_Y, "미세먼지 (목동)", 16f, MID, false);
+        drawAirBox(canvas, L_L, 246f, ROW2_TOP, ROW2_BOT, "PM10 미세",
                 data.pmText(data.pm10), data.gradeText(data.grade10));
-        drawAirBox(canvas, 257f, 467f, 324f, "PM2.5 초미세",
+        drawAirBox(canvas, 257f, 467f, ROW2_TOP, ROW2_BOT, "PM2.5 초미세",
                 data.pmText(data.pm25), data.gradeText(data.grade25));
 
-        hLine(canvas, L_L, 410.5f, L_R, 410.5f, 1f, HAIR);
+        hLine(canvas, L_L, DIV2_Y, L_R, DIV2_Y, 1f, HAIR);
 
-        // ---- 4-day forecast ----
-        drawLeft(canvas, L_L, 426f, "4일 예보", 16f, MID, false);
+        // ---- Row 3: 4-day forecast (content y 457..533) ----
+        drawLeft(canvas, L_L, ROW3_TITLE_Y, "4일 예보", 16f, MID, false);
         for (int i = 0; i < 4; i++) {
             float bx1 = 36f + i * 110f;
             float bx2 = bx1 + 100f;
-            strokeRrect(canvas, bx1, 452f, bx2, 526f, 6f, THIN, 1f);
+            strokeRrect(canvas, bx1, ROW3_TOP, bx2, ROW3_BOT, 6f, THIN, 1f);
             if (i < data.forecastCount) {
-                drawLeft(canvas, bx1 + 10f, 462f, data.fcDate[i], 14f, INK, false);
-                drawLeft(canvas, bx1 + 10f, 484f, data.fcSky[i], 14f, MID, false);
-                drawLeft(canvas, bx1 + 10f, 504f, data.fcRangeText(i), 13f, INK, false);
+                drawLeft(canvas, bx1 + 10f, ROW3_TOP + 11f, data.fcDate[i], 14f, INK, false);
+                drawLeft(canvas, bx1 + 10f, ROW3_TOP + 33f, data.fcSky[i], 14f, MID, false);
+                drawLeft(canvas, bx1 + 10f, ROW3_TOP + 53f, data.fcRangeText(i), 13f, INK, false);
             } else {
-                drawLeft(canvas, bx1 + 10f, 462f, "—", 14f, INK, false);
+                drawLeft(canvas, bx1 + 10f, ROW3_TOP + 11f, "—", 14f, INK, false);
             }
         }
 
-        hLine(canvas, L_L, 546.5f, L_R, 546.5f, 1f, HAIR);
+        hLine(canvas, L_L, DIV3_Y, L_R, DIV3_Y, 1f, HAIR);
 
-        // ---- FX 4 ----
-        drawLeft(canvas, L_L, 562f, "환율 4종 (전일 대비)", 16f, MID, false);
+        // ---- Row 4: FX 4 (content y 592..726) ----
+        drawLeft(canvas, L_L, ROW4_TITLE_Y, "환율 4종 (전일 대비)", 16f, MID, false);
         String[] fxLabels = new String[] {"USD / KRW", "GBP / KRW", "GBP / USD", "JPY / KRW (100엔)"};
         String[] fxValues = new String[] {data.fxUsdText(), data.fxGbpKrwText(), data.fxGbpUsdText(), data.fxJpyText()};
         double[] fxChg = new double[] {data.usdChg, data.gbpKrwChg, data.gbpUsdChg, data.jpyChg};
         for (int i = 0; i < 4; i++) {
-            float rowTop = 590f + i * 34f;
+            float rowTop = ROW4_TOP + i * 34f;
             if (i > 0) {
                 hLine(canvas, L_L, rowTop - 1.5f, L_R, rowTop - 1.5f, 1f, HAIR2);
             }
-            drawLeft(canvas, L_L, 593f + i * 34f, fxLabels[i], 18f, INK, false);
-            drawRight(canvas, 370f, 591f + i * 34f, fxValues[i], 22f, INK, true);
+            drawLeft(canvas, L_L, rowTop + 3f, fxLabels[i], 18f, INK, false);
+            drawRight(canvas, 370f, rowTop + 1f, fxValues[i], 22f, INK, true);
             drawPctBadge(canvas, 384f, 467f, rowTop, DashboardData.pctText(fxChg[i]));
         }
     }
 
-    private void drawAirBox(Canvas canvas, float x1, float x2, float y1,
+    private void drawAirBox(Canvas canvas, float x1, float x2, float y1, float y2,
                             String label, String value, String grade) {
-        strokeRrect(canvas, x1, y1, x2, y1 + 67f, 7f, LINE, 2f);
-        drawLeft(canvas, x1 + 12f, y1 + 11f, label, 13f, MID, false);
+        strokeRrect(canvas, x1, y1, x2, y2, 7f, LINE, 2f);
+        float cy = (y1 + y2) / 2f;
+        drawLeft(canvas, x1 + 12f, y1 + 17f, label, 13f, MID, false);
         float valueX = x1 + 12f;
-        drawLeft(canvas, valueX, y1 + 32f, value, 24f, INK, true);
-        float vw = textWidth(value, 24f, true);
-        float unitX = valueX + Math.round(vw) + 6f;
-        drawLeft(canvas, unitX, y1 + 42f, "µg/m³", 12f, MID, false);
+        drawLeft(canvas, valueX, y1 + 41f, value, 26f, INK, true);
+        float vw = textWidth(value, 26f, true);
+        drawLeft(canvas, valueX + Math.round(vw) + 6f, y1 + 53f, "µg/m³", 12f, MID, false);
 
-        // grade badge: 63x33 filled rounded box, right side of the card
+        // grade badge: 63x34 filled rounded box, vertically centred in the card
         float bx1 = x2 - 75f;
         float bx2 = x2 - 12f;
-        rrect(canvas, bx1, y1 + 17f, bx2, y1 + 50f, 6f, INK, 0, 0f);
-        float gs = 15f;
-        float gw = textWidth(grade, gs, true);
-        if (gw > 50f) {
-            gs = gs * 50f / gw;
-        }
-        drawCenter(canvas, (bx1 + bx2) / 2f, y1 + 23f, grade, gs, BG, true);
+        float by1 = Math.round(cy - 17f);
+        float by2 = Math.round(cy + 17f);
+        rrect(canvas, bx1, by1, bx2, by2, 6f, INK, 0, 0f);
+        drawCenter(canvas, (bx1 + bx2) / 2f, by1 + 6f, grade, 15f, BG, true);
     }
 
     /** FX row change badge: 83x31 rounded box, right edge at the column edge. */
@@ -360,41 +385,42 @@ public class DashboardView extends View {
     // ------------------------------------------------------- right column
 
     private void drawRightColumn(Canvas canvas) {
-        // ---- stock indices ----
-        drawLeft(canvas, R_L, 132f, "국장 · 미장 대표 지수", 16f, MID, false);
-        drawMetricCard(canvas, R_L, 741f, 157f, 14f, 28f, 16f, 17f, "코스피 (KR)",
+        // ---- Row 1: stock indices (content y 158..248) ----
+        drawLeft(canvas, R_L, ROW1_TITLE_Y, "국장 · 미장 대표 지수", 16f, MID, false);
+        drawMetricCard(canvas, R_L, 741f, ROW1_TOP, ROW1_BOT, 14f, 27f, 16f, 17f, "코스피 (KR)",
                 data.kospiText(), DashboardData.pctText(data.kospiChg));
-        drawMetricCard(canvas, 754f, 989f, 157f, 14f, 28f, 16f, 17f, "S&P 500 (US)",
+        drawMetricCard(canvas, 754f, 989f, ROW1_TOP, ROW1_BOT, 14f, 27f, 16f, 17f, "S&P 500 (US)",
                 data.sp500Text(), DashboardData.pctText(data.sp500Chg));
 
-        hLine(canvas, R_L, 263.5f, R_R, 263.5f, 1f, HAIR);
+        hLine(canvas, R_L, DIV1_Y, R_R, DIV1_Y, 1f, HAIR);
 
-        // ---- bitcoin ----
-        drawLeft(canvas, R_L, 279f, "비트코인 시세 (24h 대비)", 16f, MID, false);
+        // ---- Row 2: bitcoin (content y 309..399) ----
+        drawLeft(canvas, R_L, ROW2_TITLE_Y, "비트코인 시세 (24h 대비)", 16f, MID, false);
         String kimpStr = data.kimpText();
-        rrect(canvas, 876f, 275f, 989f, 302f, 5f, 0, LINE, 1f);
-        drawCenter(canvas, 932f, 279f, kimpStr, 14f, INK, false);
-        drawMetricCard(canvas, R_L, 741f, 306f, 13f, 28f, 14f, 15f, "업비트 BTC/KRW",
+        rrect(canvas, 876f, ROW2_TITLE_Y - 4f, 989f, ROW2_TITLE_Y + 22f, 5f, 0, LINE, 1f);
+        drawCenter(canvas, 932.5f, ROW2_TITLE_Y, kimpStr, 14f, INK, false);
+        drawMetricCard(canvas, R_L, 741f, ROW2_TOP, ROW2_BOT, 13f, 27f, 14f, 15f, "업비트 BTC/KRW",
                 data.upbitText(), DashboardData.pctText(data.upbitChg));
-        drawMetricCard(canvas, 754f, 989f, 306f, 13f, 28f, 14f, 15f, "바이낸스 BTC/USDT",
+        drawMetricCard(canvas, 754f, 989f, ROW2_TOP, ROW2_BOT, 13f, 27f, 14f, 15f, "바이낸스 BTC/USDT",
                 data.binanceText(), DashboardData.pctText(data.binanceChg));
 
-        hLine(canvas, R_L, 412.5f, R_R, 412.5f, 1f, HAIR);
+        hLine(canvas, R_L, DIV2_Y, R_R, DIV2_Y, 1f, HAIR);
 
-        // ---- crypto fear & greed ----
-        drawLeft(canvas, R_L, 425f, "크립토 공포 · 탐욕 (0~100)", 16f, MID, false);
-        drawRight(canvas, R_R, 425f, data.fngYesterdayText(), 16f, MID, false);
-        rrect(canvas, R_L, 451f, 989f, 530f, 8f, 0, LINE, 2f);
-        drawLeft(canvas, 524f, 470f, data.fngNowNumText(), 36f, INK, true);
+        // ---- Row 3: crypto fear & greed (content y 457..533) ----
+        drawLeft(canvas, R_L, ROW3_TITLE_Y, "크립토 공포 · 탐욕 (0~100)", 16f, MID, false);
+        drawRight(canvas, R_R, ROW3_TITLE_Y, data.fngYesterdayText(), 16f, MID, false);
+        rrect(canvas, R_L, ROW3_TOP, 989f, ROW3_BOT, 8f, 0, LINE, 2f);
+        float cy3 = (ROW3_TOP + ROW3_BOT) / 2f;   // 495
+        drawLeft(canvas, 524f, Math.round(cy3 - 25f), data.fngNowNumText(), 36f, INK, true);
         if (data.hasFng) {
-            drawLeft(canvas, 580f, 482f, data.fngLabelText(), 19f, INK, true);
+            drawLeft(canvas, 580f, Math.round(cy3 - 13f), data.fngLabelText(), 19f, INK, true);
         }
 
-        // gauge frame 712..969 x 477..498 (square corners)
+        // gauge frame 712..969 x 483..504 (square corners), centred on cy3
         float gx1 = 712f;
-        float gy1 = 477f;
         float gx2 = 969f;
-        float gy2 = 498f;
+        float gy1 = Math.round(cy3 - 12f);   // 483
+        float gy2 = Math.round(cy3 + 9f);    // 504
         strokeRect(canvas, gx1, gy1, gx2, gy2, 2f, LINE);
         float midX = (gx1 + gx2) / 2f;
         vLine(canvas, midX + 0.5f, gy1 + 2f, gy2 - 2f, 1f, MID);
@@ -405,34 +431,34 @@ public class DashboardView extends View {
             fill.setColor(INK);
             canvas.drawRect(rect, fill);
         }
-        drawLeft(canvas, gx1, 503f, "0", 13f, MID, false);
-        drawCenter(canvas, midX + 0.5f, 503f, "50", 13f, MID, false);
-        drawRight(canvas, gx2 - 1f, 503f, "100", 13f, MID, false);
+        drawLeft(canvas, gx1, gy2 + 4f, "0", 13f, MID, false);
+        drawCenter(canvas, midX + 0.5f, gy2 + 4f, "50", 13f, MID, false);
+        drawRight(canvas, gx2 - 1f, gy2 + 4f, "100", 13f, MID, false);
 
-        hLine(canvas, R_L, 545.5f, R_R, 545.5f, 1f, HAIR);
+        hLine(canvas, R_L, DIV3_Y, R_R, DIV3_Y, 1f, HAIR);
 
-        // ---- 500-day rule ----
+        // ---- Row 4: 500-day rule (content y 592..726) ----
         int year = Calendar.getInstance().get(Calendar.YEAR);
         int month = Calendar.getInstance().get(Calendar.MONTH) + 1;
         int day = Calendar.getInstance().get(Calendar.DAY_OF_MONTH);
         int days = DashboardData.daysSinceBase(year, month, day);
-        drawLeft(canvas, R_L, 558f, data.baseHeadText(days), 16f, MID, false);
-        rrect(canvas, R_L, 584f, 989f, 727f, 8f, 0, LINE, 2f);
-        drawLeft(canvas, 524f, 600f, "기준 대비 현재", 14f, MID, false);
-        drawLeft(canvas, 524f, 624f, data.baseNowText(), 18f, INK, true);
-        drawRight(canvas, 970f, 600f, data.basePctText(), 30f, INK, true);
-        drawRight(canvas, 969f, 640f, data.baseSubText(), 14f, MID, false);
-        hLine(canvas, 524f, 686.5f, 970f, 686.5f, 1f, HAIR2);
-        drawLeft(canvas, 524f, 697f, DashboardData.FOOTER_NOTE, 15f, MID, false);
+        drawLeft(canvas, R_L, ROW4_TITLE_Y, data.baseHeadText(days), 16f, MID, false);
+        rrect(canvas, R_L, ROW4_TOP, 989f, ROW4_BOT, 8f, 0, LINE, 2f);
+        drawLeft(canvas, 524f, ROW4_TOP + 15f, "기준 대비 현재", 14f, MID, false);
+        drawLeft(canvas, 524f, ROW4_TOP + 39f, data.baseNowText(), 18f, INK, true);
+        drawRight(canvas, 970f, ROW4_TOP + 15f, data.basePctText(), 30f, INK, true);
+        drawRight(canvas, 969f, ROW4_TOP + 54f, data.baseSubText(), 14f, MID, false);
+        hLine(canvas, 524f, ROW4_TOP + 94.5f, 970f, ROW4_TOP + 94.5f, 1f, HAIR2);
+        drawLeft(canvas, 524f, ROW4_TOP + 104f, DashboardData.FOOTER_NOTE, 15f, MID, false);
     }
 
-    private void drawMetricCard(Canvas canvas, float x1, float x2, float by,
+    private void drawMetricCard(Canvas canvas, float x1, float x2, float y1, float y2,
                                 float nameSize, float valueSize, float padLeft, float padRight,
                                 String name, String value, String pct) {
-        strokeRrect(canvas, x1, by, x2, by + 91f, 8f, LINE, 2f);
-        drawLeft(canvas, x1 + padLeft, by + 14f, name, nameSize, MID, false);
-        drawRight(canvas, x2 - padRight, by + 9f, pct, 21f, INK, true);
-        drawLeft(canvas, x1 + padLeft, by + 44f, value, valueSize, INK, true);
+        strokeRrect(canvas, x1, y1, x2, y2, 8f, LINE, 2f);
+        drawLeft(canvas, x1 + padLeft, y1 + 13f, name, nameSize, MID, false);
+        drawRight(canvas, x2 - padRight, y1 + 8f, pct, 21f, INK, true);
+        drawLeft(canvas, x1 + padLeft, y1 + 43f, value, valueSize, INK, true);
     }
 
     // ------------------------------------------------------- weather icon
@@ -472,7 +498,7 @@ public class DashboardView extends View {
                 canvas.drawPath(path, fill);
             }
         } else {
-            drawSun(canvas, cx, cy, 14f);
+            drawSun(canvas, cx, cy, 13f);
         }
     }
 
