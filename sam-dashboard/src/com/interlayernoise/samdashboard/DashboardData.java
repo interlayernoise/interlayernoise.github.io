@@ -306,6 +306,20 @@ public final class DashboardData {
         return fngNow + "  " + fngLabel;
     }
 
+    /** v2.0 landscape: the big number and its label are drawn separately. */
+    public String fngNowNumText() {
+        return hasFng ? String.valueOf(fngNow) : DASH;
+    }
+
+    public String fngLabelText() {
+        return fngLabel != null ? fngLabel : "";
+    }
+
+    /** v2.0 landscape forecast card line: "-10° / 2°". */
+    public String fcRangeText(int i) {
+        return fcMin[i] + "° / " + fcMax[i] + "°";
+    }
+
     public String fngYesterdayText() {
         return fngYesterday >= 0 ? "어제 " + fngYesterday : "어제 —";
     }
@@ -313,6 +327,17 @@ public final class DashboardData {
     public String baseLineText(int daysSinceBase) {
         String cur = JsonUtil.finite(upbitKrw) ? String.format(Locale.US, "₩%,.0f", upbitKrw) : DASH;
         return "500일 룰 (+" + daysSinceBase + "일째)  ·  기준 " + BASE_LABEL + " → " + cur;
+    }
+
+    /** v2.0 landscape: "비트코인 500일 룰 (+28일째)" heading above the rule box. */
+    public String baseHeadText(int daysSinceBase) {
+        return "비트코인 500일 룰 (+" + daysSinceBase + "일째)";
+    }
+
+    /** v2.0 landscape: "₩80,795,000 → ₩67,650,000" baseline -> current line. */
+    public String baseNowText() {
+        String cur = JsonUtil.finite(upbitKrw) ? String.format(Locale.US, "₩%,.0f", upbitKrw) : DASH;
+        return BASE_LABEL + " → " + cur;
     }
 
     public String basePctText() {

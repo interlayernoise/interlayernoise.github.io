@@ -12,10 +12,15 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Draws the approved portrait v6 dashboard (758x1024 design grid) on a custom
- * Canvas. All coordinates below are the exact pixel grid of
- * docs/preview-portrait-v6.png; the whole canvas is scaled uniformly to the
- * device's actual screen size (centred, symmetric margins).
+ * v2.0 landscape dashboard (1024x758 design grid, portrait 758x1024 retired).
+ *
+ * Left column  (non-investing): weather, fine dust, 4-day forecast, 4 FX rates
+ * Right column (investing):     KOSPI / S&P 500, Upbit + Binance BTC, kimchi
+ *                               premium, crypto fear & greed, 500-day rule
+ *
+ * All coordinates below are the exact pixel grid of
+ * downloads/sam-dashboard-preview-v2.0-landscape.png (1024x758); the whole
+ * canvas is scaled uniformly to the device's actual screen size (centred).
  */
 public class DashboardView extends View {
 
@@ -25,46 +30,57 @@ public class DashboardView extends View {
         void onTitleTap();
     }
 
-    // ---- virtual design grid (758 x 1024, portrait v6) ------------------
-    private static final float VW = 758f;
-    private static final float VH = 1024f;
-    private static final float OUT_L = 14f;
-    private static final float OUT_R = 744f;
-    private static final float LEFT_X = 34f;
-    private static final float RIGHT_X = 724f;
+    // ---- virtual design grid (1024 x 758, landscape v2) ------------------
+    private static final float VW = 1024f;
+    private static final float VH = 758f;
+    private static final float OUT_L = 16f;
+    private static final float OUT_R = 1008f;
+    private static final float OUT_T = 14f;
+    private static final float OUT_B = 744f;
+    private static final float HEAD_LINE_Y = 111f;
+    private static final float DIVIDER_X = 486.5f;
+    private static final float DIVIDER_T = 132f;
+    private static final float DIVIDER_B = 726f;
 
-    // ---- header button + v1.7 battery widget (v1.8: ~70% compact size,
-    // v1.9: crisp integer pixel-aligned e-ink drawing) ---------------------
-    private static final float BTN_W = 110f;          // 새로고침 button (RIGHT_X-110 .. RIGHT_X)
-    private static final float BATT_GAP_BTN = 14f;    // battery percentage -> 새로고침 button
-    private static final int BATT_W = 36;             // battery body outer width (v1.8, was 52)
-    private static final int BATT_H = 20;             // battery body outer height (v1.8, was 30)
-    private static final int BATT_NUB_W = 3;          // terminal nub width (v1.9, was 4)
-    private static final int BATT_NUB_H = 8;          // terminal nub height (v1.9, was 9)
-    private static final int BATT_TEXT_GAP = 6;       // nub -> "84%" (v1.8, was 8)
-    private static final float BATT_TEXT_SIZE = 16f;  // "84%" text size (v1.8, was 22)
-    private static final int BATT_CY = 60;            // centred on the button (34..86)
-    private static final int BATT_STROKE = 2;         // body outline stroke (v1.8, was 2.5)
-    private static final int BATT_INSET = 4;          // inner fill inset: 2px stroke + 2px gap (v1.9, was 3.5)
-    private static final int BATT_FILL_W = 28;        // max inner fill width  (36 - 2*4)
-    private static final int BATT_FILL_H = 12;        // inner fill height      (20 - 2*4)
-    private static final int BATT_BOLT_W = 9;         // charging bolt width, left of body (v1.9)
-    private static final int BATT_BOLT_H = 14;        // charging bolt height (v1.9)
-    private static final int BATT_BOLT_GAP = 5;       // bolt -> battery body gap (v1.9)
-    private static final float L_COL_L = 34f;
-    private static final float L_COL_R = 371f;
-    private static final float R_COL_L = 387f;
-    private static final float R_COL_R = 724f;
-    private static final float[] F4_L = new float[] {34f, 209f, 387f, 562f};
-    private static final float[] F4_R = new float[] {196f, 371f, 549f, 724f};
+    // left column (non-investing) 36..466, right column (investing) 506..988
+    private static final float L_L = 36f;
+    private static final float L_R = 466f;
+    private static final float R_L = 506f;
+    private static final float R_R = 988f;
+
+    // ---- header button + v1.9 battery widget (v1.9 crisp pixel style) -----
+    private static final float BTN_X1 = 878f;
+    private static final float BTN_X2 = 988f;
+    private static final float BTN_Y1 = 36f;
+    private static final float BTN_Y2 = 86f;
+    private static final float BTN_W = BTN_X2 - BTN_X1;   // 110
+    private static final float BTN_TEXT_SIZE = 19f;
+    private static final float BTN_TEXT_Y = 49f;
+    private static final int BATT_GAP_BTN = 17;           // percentage -> 새로고침 button
+    private static final int BATT_W = 36;              // battery body outer width
+    private static final int BATT_H = 20;              // battery body outer height
+    private static final int BATT_NUB_W = 3;           // terminal nub width (v1.9)
+    private static final int BATT_NUB_H = 8;           // terminal nub height (v1.9)
+    private static final int BATT_TEXT_GAP = 6;        // nub -> "84%"
+    private static final float BATT_TEXT_SIZE = 16f;   // "84%" text size
+    private static final int BATT_CY = 61;             // centre line of the header button
+    private static final int BATT_STROKE = 2;          // body outline stroke
+    private static final int BATT_INSET = 4;           // inner fill inset: 2px stroke + 2px gap
+    private static final int BATT_FILL_W = 28;         // max inner fill width  (36 - 2*4)
+    private static final int BATT_FILL_H = 12;         // inner fill height      (20 - 2*4)
+    private static final int BATT_BOLT_W = 9;          // charging bolt width, left of body
+    private static final int BATT_BOLT_H = 14;         // charging bolt height
+    private static final int BATT_BOLT_GAP = 5;        // bolt -> battery body gap
 
     // ---- palette (E-Ink friendly) ---------------------------------------
     private static final int BG = 0xFFF4F3EF;
     private static final int INK = 0xFF121212;
     private static final int MID = 0xFF555555;
-    private static final int LIGHT_BOX = 0xFFE8E7E2;
     private static final int LINE = 0xFF1E1E1E;
     private static final int THIN = 0xFF9B9B9B;
+    private static final int HAIR = 0xFFC8C8C8;     // 1px section separators
+    private static final int HAIR2 = 0xFFD7D7D7;    // 1px row lines
+    private static final int DIVIDER = 0xFFA0A0A0;  // column divider
 
     private final Paint fill = new Paint();
     private final Paint stroke = new Paint();
@@ -127,159 +143,64 @@ public class DashboardView extends View {
     }
 
     private void drawDashboard(Canvas canvas) {
-        // outer border 14..744 x 14..1010, 3px
-        strokeRect(canvas, OUT_L, 14f, OUT_R, 1010f, 3f, LINE);
+        // outer border 16..1008 x 14..744, 2px
+        strokeRect(canvas, OUT_L, OUT_T, OUT_R, OUT_B, 2f, LINE);
 
-        // ---------------- header ----------------
-        hLine(canvas, OUT_L, 108f, OUT_R, 108f, 3f, LINE);
+        drawHeader(canvas);
+
+        // column divider x=486, y 132..726
+        vLine(canvas, DIVIDER_X, DIVIDER_T, DIVIDER_B, 1f, DIVIDER);
+
+        drawLeftColumn(canvas);
+        drawRightColumn(canvas);
+    }
+
+    // ------------------------------------------------------------- header
+
+    private void drawHeader(Canvas canvas) {
         Calendar cal = Calendar.getInstance();
         int year = cal.get(Calendar.YEAR);
         int month = cal.get(Calendar.MONTH) + 1;
         int day = cal.get(Calendar.DAY_OF_MONTH);
         int dow = cal.get(Calendar.DAY_OF_WEEK) - 1;
 
-        drawLeft(canvas, LEFT_X, 24f, data.dateLine(year, month, day, dow), 34f, INK, true);
-        // v1.5: subtitle ends with "· 30분 주기 갱신". v1.7: its width guard now
-        // stops at the battery widget's left edge rather than the 새로고침 button,
-        // so the subtitle can never run into the battery. v1.9: every battery
-        // coordinate is snapped to whole pixels (Math.round) so edges land
-        // exactly on the 758x1024 e-ink grid; when charging, the lightning bolt
-        // sits 5px to the LEFT of the body, so it sets the widget's left edge.
+        drawLeft(canvas, 36f, 34f, data.dateLine(year, month, day, dow), 32f, INK, true);
+
+        // v1.9 battery widget: every coordinate snapped to whole pixels; when
+        // charging, the bolt sits 5px LEFT of the body and sets the widget edge.
         String battLabel = data.batteryText();
         int battTextW = Math.round(textWidth(battLabel, BATT_TEXT_SIZE, true));
-        int battRight = Math.round(RIGHT_X - BTN_W - BATT_GAP_BTN);  // 600
+        int battRight = Math.round(R_R - BTN_W - BATT_GAP_BTN);  // 861
         int battNubR = battRight - battTextW - BATT_TEXT_GAP;
         int battBodyR = battNubR - BATT_NUB_W;
         int battBodyL = battBodyR - BATT_W;
         int battBoltL = battBodyL - BATT_BOLT_GAP - BATT_BOLT_W;
         int widgetLeft = data.batteryCharging ? battBoltL : battBodyL;
+
         String subtitle = data.subtitle(statusSuffix);
-        float subtitleSize = 18f;
-        float subtitleMaxW = (widgetLeft - 8) - (LEFT_X + 2f);
+        float subtitleSize = 16f;
+        float subtitleMaxW = (widgetLeft - 8) - 36f;
         float subtitleW = textWidth(subtitle, subtitleSize, false);
         if (subtitleW > subtitleMaxW) {
-            subtitleSize = Math.max(12f, subtitleSize * subtitleMaxW / subtitleW);
+            subtitleSize = Math.max(10f, subtitleSize * subtitleMaxW / subtitleW);
         }
-        drawLeft(canvas, LEFT_X + 2f, 68f, subtitle, subtitleSize, MID, false);
-        rrect(canvas, RIGHT_X - BTN_W, 34f, RIGHT_X, 86f, 8f, INK, 0, 0f);
-        drawCenter(canvas, RIGHT_X - BTN_W / 2f, 46f, "새로고침", 21f, BG, false);
+        drawLeft(canvas, 36f, 78f, subtitle, subtitleSize, MID, false);
+
+        rrect(canvas, BTN_X1, BTN_Y1, BTN_X2, BTN_Y2, 8f, INK, 0, 0f);
+        drawCenter(canvas, (BTN_X1 + BTN_X2) / 2f, BTN_TEXT_Y, "새로고침", BTN_TEXT_SIZE, BG, false);
         drawBattery(canvas, battBodyL, battBodyR, battRight,
                 data.batteryPercent, data.batteryCharging);
 
-        // ---------------- weather ----------------
-        drawLeft(canvas, LEFT_X, 122f, data.tempText(), 64f, INK, true);
-        drawWeatherIcon(canvas, 278f, 162f, data.hasWeather ? data.weatherCode : 0);
-        drawLeft(canvas, 314f, 134f, data.skyText(), 26f, INK, true);
-        drawLeft(canvas, 314f, 172f, data.humidityText(), 16f, MID, false);
-        drawLeft(canvas, LEFT_X + 2f, 206f, data.minMaxText(), 20f, INK, false);
-
-        drawAirBox(canvas, 124f, "PM10 미세", data.pmText(data.pm10), data.gradeText(data.grade10));
-        drawAirBox(canvas, 184f, "PM2.5 초미세", data.pmText(data.pm25), data.gradeText(data.grade25));
-
-        // ---------------- 4-day forecast ----------------
-        for (int i = 0; i < 4; i++) {
-            float bx1 = F4_L[i];
-            float bx2 = F4_R[i];
-            strokeRrect(canvas, bx1, 250f, bx2, 308f, 7f, THIN, 2f);
-            if (i < data.forecastCount) {
-                drawLeft(canvas, bx1 + 12f, 257f, data.fcDate[i], 14f, INK, true);
-                drawRight(canvas, bx2 - 12f, 257f, data.fcSky[i], 14f, MID, false);
-                drawLeft(canvas, bx1 + 12f, 279f,
-                        "최저 " + data.fcMin[i] + "° / 최고 " + data.fcMax[i] + "°", 14f, INK, false);
-            } else {
-                drawLeft(canvas, bx1 + 12f, 257f, "—", 14f, INK, true);
-            }
-        }
-
-        // ---------------- FX 4 ----------------
-        hLine(canvas, OUT_L, 332f, OUT_R, 332f, 2f, LINE);
-        drawLeft(canvas, LEFT_X, 348f, "환율 4종 (전일 대비)", 20f, MID, false);
-        float y = 384f;
-        String[] fxLabels = new String[] {"USD / KRW", "GBP / KRW", "GBP / USD", "JPY / KRW (100엔)"};
-        String[] fxValues = new String[] {data.fxUsdText(), data.fxGbpKrwText(), data.fxGbpUsdText(), data.fxJpyText()};
-        double[] fxChg = new double[] {data.usdChg, data.gbpKrwChg, data.gbpUsdChg, data.jpyChg};
-        for (int i = 0; i < 4; i++) {
-            if (i == 0) {
-                hLine(canvas, LEFT_X, y, RIGHT_X, y, 2f, LINE);
-            } else {
-                hLine(canvas, LEFT_X, y, RIGHT_X, y, 1f, THIN);
-            }
-            drawLeft(canvas, LEFT_X + 4f, y + 11f, fxLabels[i], 21f, INK, false);
-            drawRight(canvas, RIGHT_X - 108f, y + 8f, fxValues[i], 24f, INK, true);
-            drawPctBadge(canvas, RIGHT_X, y + 9f, DashboardData.pctText(fxChg[i]));
-            y += 48f;
-        }
-        hLine(canvas, LEFT_X, y, RIGHT_X, y, 2f, LINE);
-
-        // ---------------- stock indices ----------------
-        drawLeft(canvas, LEFT_X, 594f, "국장 · 미장 대표 지수", 20f, MID, false);
-        drawMetricCard(canvas, L_COL_L, L_COL_R, 628f, LIGHT_BOX, "코스피 (KR)",
-                data.kospiText(), DashboardData.pctText(data.kospiChg));
-        drawMetricCard(canvas, R_COL_L, R_COL_R, 628f, BG, "S&P 500 (US)",
-                data.sp500Text(), DashboardData.pctText(data.sp500Chg));
-
-        // ---------------- bitcoin + fear & greed ----------------
-        hLine(canvas, OUT_L, 728f, OUT_R, 728f, 2f, LINE);
-        drawLeft(canvas, LEFT_X, 742f, "비트코인 시세 (24h 대비)", 20f, MID, false);
-        String kimpStr = data.kimpText();
-        float kw = textWidth(kimpStr, 16f, false);
-        rrect(canvas, RIGHT_X - kw - 20f, 738f, RIGHT_X, 768f, 5f, LIGHT_BOX, LINE, 1f);
-        drawLeft(canvas, RIGHT_X - kw - 10f, 743f, kimpStr, 16f, INK, false);
-
-        drawMetricCard(canvas, L_COL_L, L_COL_R, 778f, LIGHT_BOX, "업비트 BTC / KRW",
-                data.upbitText(), DashboardData.pctText(data.upbitChg));
-        drawMetricCard(canvas, R_COL_L, R_COL_R, 778f, BG, "바이낸스 BTC / USDT",
-                data.binanceText(), DashboardData.pctText(data.binanceChg));
-
-        // fear & greed box 34..724 x 872..916
-        rrect(canvas, LEFT_X, 872f, RIGHT_X, 916f, 7f, LIGHT_BOX, LINE, 2f);
-        drawLeft(canvas, LEFT_X + 14f, 882f, "크립토 공포·탐욕 (0~100) :", 16f, MID, false);
-        drawLeft(canvas, 256f, 879f, data.fngNowText(), 20f, INK, true);
-        drawRight(canvas, 480f, 883f, data.fngYesterdayText(), 15f, MID, false);
-
-        float gx1 = 500f;
-        float gy1 = 881f;
-        float gx2 = RIGHT_X - 16f;
-        float gy2 = 897f;
-        strokeRrect(canvas, gx1, gy1, gx2, gy2, 4f, LINE, 2f);
-        float midX = (gx1 + gx2) / 2f;
-        vLine(canvas, midX, gy1 - 2f, gy2 + 2f, 1f, THIN);
-        if (data.hasFng) {
-            float fillX = gx1 + (data.fngNow / 100f) * (gx2 - gx1);
-            if (fillX < gx1 + 10f) {
-                fillX = gx1 + 10f;
-            }
-            if (fillX > gx2 - 3f) {
-                fillX = gx2 - 3f;
-            }
-            rrect(canvas, gx1 + 2f, gy1 + 2f, fillX, gy2 - 2f, 2f, INK, 0, 0f);
-        }
-        drawLeft(canvas, gx1, 898f, "0", 11f, MID, false);
-        drawCenter(canvas, midX, 898f, "50", 11f, MID, false);
-        drawRight(canvas, gx2, 898f, "100", 11f, MID, false);
-
-        // ---------------- footer: 500-day rule (no shading) ----------------
-        hLine(canvas, OUT_L, 932f, OUT_R, 932f, 2f, LINE);
-        int days = DashboardData.daysSinceBase(year, month, day);
-        drawLeft(canvas, LEFT_X, 944f, data.baseLineText(days), 18f, INK, true);
-        drawLeft(canvas, LEFT_X, 974f, DashboardData.FOOTER_NOTE, 16f, MID, false);
-        drawRight(canvas, RIGHT_X, 942f, data.basePctText(), 38f, INK, true);
-        drawRight(canvas, RIGHT_X, 984f, data.baseSubText(), 14f, MID, false);
+        // header separator
+        hLine(canvas, 36f, HEAD_LINE_Y, 988f, HEAD_LINE_Y, 2f, LINE);
     }
 
     /**
-     * v1.7: crisp e-ink battery icon + percentage right-aligned to {@code right}
-     * and vertically centred on the 새로고침 button (y 34..86 -> centre 60).
-     * v1.8: shrunk to ~70% so it sits sleek next to 새로고침 -- body 36x20.
-     * v1.9: every coordinate is an integer on the 758x1024 grid so no edge is
-     * smeared across a half pixel on e-ink. Body 36x20 with a 2px stroke drawn
-     * inside the outer box (sharp corners, no anti-aliased fringe), terminal nub
-     * 3x8 snug on the right edge, inner fill a flat rectangle inset 4px
-     * (2px stroke + 2px white gap -> 28x12 max, width = round(28 * pct / 100),
-     * min 2px), "84%" 16px bold with a 6px gap from the nub and right edge at
-     * x=600. While charging, a 9x14 solid bolt sits OUTSIDE to the LEFT of the
-     * body (5px gap), vertically centred on y=60, so it never overlaps the fill
-     * at any percentage.
+     * v1.9 crisp e-ink battery icon: body 36x20 with a 2px stroke drawn inside
+     * the outer box (sharp corners, no anti-aliased fringe), terminal nub 3x8
+     * snug on the right edge, inner fill a flat rectangle inset 4px (28x12 max,
+     * width = round(28 * pct / 100), min 2px), "84%" 16px bold 6px right of the
+     * nub. While charging, a 9x14 solid bolt sits 5px LEFT of the body.
      */
     private void drawBattery(Canvas canvas, int bodyL, int bodyR, int right,
                              int percent, boolean charging) {
@@ -295,8 +216,7 @@ public class DashboardView extends View {
         float labelW = Math.round(text.measureText(label));
         canvas.drawText(label, Math.round(right - labelW), baseline, text);
 
-        // body outline: 2px stroke centred on integer lines inset 1px from the
-        // 36x20 outer box -> ink covers exactly columns [bodyL, bodyL+1] .. [bodyR-2, bodyR-1]
+        // body outline: 2px stroke inside the 36x20 outer box
         rect.set(bodyL + BATT_STROKE / 2f, top + BATT_STROKE / 2f,
                 bodyR - BATT_STROKE / 2f, bottom - BATT_STROKE / 2f);
         stroke.setColor(INK);
@@ -336,10 +256,7 @@ public class DashboardView extends View {
         }
     }
 
-    /**
-     * v1.9: 9x14 lightning bolt on integer coordinates, (bx,by) = top-left of
-     * its bounding box. Drawn left of the battery body, never over the fill.
-     */
+    /** v1.9: 9x14 lightning bolt on integer coordinates, (bx,by) = top-left. */
     private void buildBoltPath(int bx, int by) {
         path.reset();
         path.moveTo(bx + 6, by);
@@ -351,39 +268,171 @@ public class DashboardView extends View {
         path.close();
     }
 
-    private void drawAirBox(Canvas canvas, float by, String label, String value, String grade) {
-        rrect(canvas, 498f, by, RIGHT_X, by + 52f, 7f, LIGHT_BOX, LINE, 2f);
-        drawLeft(canvas, 512f, by + 6f, label, 13f, MID, false);
-        drawLeft(canvas, 512f, by + 22f, value, 22f, INK, true);
-        float vw = textWidth(value, 22f, true);
-        float unitX = 512f + Math.max(24f, vw) + 6f;
-        if (unitX > 588f) {
-            unitX = 588f;
-        }
-        drawLeft(canvas, unitX, by + 26f, "µg/m³", 13f, MID, false);
+    // -------------------------------------------------------- left column
 
-        rrect(canvas, RIGHT_X - 76f, by + 11f, RIGHT_X - 12f, by + 41f, 5f, INK, 0, 0f);
-        float gs = 16f;
-        float gw = textWidth(grade, gs, false);
-        if (gw > 54f) {
-            gs = gs * 54f / gw;
+    private void drawLeftColumn(Canvas canvas) {
+        // ---- weather ----
+        drawLeft(canvas, L_L, 132f, "목동 날씨 · 오늘", 16f, MID, false);
+        drawLeft(canvas, L_L, 160f, data.tempText(), 66f, INK, false);
+        drawWeatherIcon(canvas, 282f, 200f, data.hasWeather ? data.weatherCode : 0);
+        drawLeft(canvas, 328f, 178f, data.skyText(), 28f, INK, true);
+        drawLeft(canvas, 328f, 214f, data.humidityText(), 15f, MID, false);
+        drawLeft(canvas, L_L, 248f, data.minMaxText(), 17f, INK, false);
+
+        hLine(canvas, L_L, 282.5f, L_R, 282.5f, 1f, HAIR);
+
+        // ---- fine dust ----
+        drawLeft(canvas, L_L, 298f, "미세먼지 (목동)", 16f, MID, false);
+        drawAirBox(canvas, L_L, 246f, 324f, "PM10 미세",
+                data.pmText(data.pm10), data.gradeText(data.grade10));
+        drawAirBox(canvas, 257f, 467f, 324f, "PM2.5 초미세",
+                data.pmText(data.pm25), data.gradeText(data.grade25));
+
+        hLine(canvas, L_L, 410.5f, L_R, 410.5f, 1f, HAIR);
+
+        // ---- 4-day forecast ----
+        drawLeft(canvas, L_L, 426f, "4일 예보", 16f, MID, false);
+        for (int i = 0; i < 4; i++) {
+            float bx1 = 36f + i * 110f;
+            float bx2 = bx1 + 100f;
+            strokeRrect(canvas, bx1, 452f, bx2, 526f, 6f, THIN, 1f);
+            if (i < data.forecastCount) {
+                drawLeft(canvas, bx1 + 10f, 462f, data.fcDate[i], 14f, INK, false);
+                drawLeft(canvas, bx1 + 10f, 484f, data.fcSky[i], 14f, MID, false);
+                drawLeft(canvas, bx1 + 10f, 504f, data.fcRangeText(i), 13f, INK, false);
+            } else {
+                drawLeft(canvas, bx1 + 10f, 462f, "—", 14f, INK, false);
+            }
         }
-        drawCenter(canvas, RIGHT_X - 44f, by + 15f, grade, gs, BG, false);
+
+        hLine(canvas, L_L, 546.5f, L_R, 546.5f, 1f, HAIR);
+
+        // ---- FX 4 ----
+        drawLeft(canvas, L_L, 562f, "환율 4종 (전일 대비)", 16f, MID, false);
+        String[] fxLabels = new String[] {"USD / KRW", "GBP / KRW", "GBP / USD", "JPY / KRW (100엔)"};
+        String[] fxValues = new String[] {data.fxUsdText(), data.fxGbpKrwText(), data.fxGbpUsdText(), data.fxJpyText()};
+        double[] fxChg = new double[] {data.usdChg, data.gbpKrwChg, data.gbpUsdChg, data.jpyChg};
+        for (int i = 0; i < 4; i++) {
+            float rowTop = 590f + i * 34f;
+            if (i > 0) {
+                hLine(canvas, L_L, rowTop - 1.5f, L_R, rowTop - 1.5f, 1f, HAIR2);
+            }
+            drawLeft(canvas, L_L, 593f + i * 34f, fxLabels[i], 18f, INK, false);
+            drawRight(canvas, 370f, 591f + i * 34f, fxValues[i], 22f, INK, true);
+            drawPctBadge(canvas, 384f, 467f, rowTop, DashboardData.pctText(fxChg[i]));
+        }
     }
 
-    private void drawPctBadge(Canvas canvas, float right, float top, String pct) {
+    private void drawAirBox(Canvas canvas, float x1, float x2, float y1,
+                            String label, String value, String grade) {
+        strokeRrect(canvas, x1, y1, x2, y1 + 67f, 7f, LINE, 2f);
+        drawLeft(canvas, x1 + 12f, y1 + 11f, label, 13f, MID, false);
+        float valueX = x1 + 12f;
+        drawLeft(canvas, valueX, y1 + 32f, value, 24f, INK, true);
+        float vw = textWidth(value, 24f, true);
+        float unitX = valueX + Math.round(vw) + 6f;
+        drawLeft(canvas, unitX, y1 + 42f, "µg/m³", 12f, MID, false);
+
+        // grade badge: 63x33 filled rounded box, right side of the card
+        float bx1 = x2 - 75f;
+        float bx2 = x2 - 12f;
+        rrect(canvas, bx1, y1 + 17f, bx2, y1 + 50f, 6f, INK, 0, 0f);
+        float gs = 15f;
+        float gw = textWidth(grade, gs, true);
+        if (gw > 50f) {
+            gs = gs * 50f / gw;
+        }
+        drawCenter(canvas, (bx1 + bx2) / 2f, y1 + 23f, grade, gs, BG, true);
+    }
+
+    /** FX row change badge: 83x31 rounded box, right edge at the column edge. */
+    private void drawPctBadge(Canvas canvas, float x1, float x2, float top, String pct) {
         boolean positive = pct.startsWith("+");
-        rrect(canvas, right - 92f, top, right, top + 30f, 5f,
-                positive ? INK : BG, LINE, 1f);
-        drawRight(canvas, right - 10f, top + 3f, pct, 16f, positive ? BG : INK, true);
+        float cy = top + 31f;
+        if (positive) {
+            rrect(canvas, x1, top, x2, cy, 6f, INK, 0, 0f);
+        } else {
+            rrect(canvas, x1, top, x2, cy, 6f, 0, LINE, 1f);
+        }
+        drawCenter(canvas, (x1 + x2) / 2f, top + 5f, pct, 15f, positive ? BG : INK, true);
     }
 
-    private void drawMetricCard(Canvas canvas, float x1, float x2, float by, int bg,
+    // ------------------------------------------------------- right column
+
+    private void drawRightColumn(Canvas canvas) {
+        // ---- stock indices ----
+        drawLeft(canvas, R_L, 132f, "국장 · 미장 대표 지수", 16f, MID, false);
+        drawMetricCard(canvas, R_L, 741f, 157f, 14f, 28f, 16f, 17f, "코스피 (KR)",
+                data.kospiText(), DashboardData.pctText(data.kospiChg));
+        drawMetricCard(canvas, 754f, 989f, 157f, 14f, 28f, 16f, 17f, "S&P 500 (US)",
+                data.sp500Text(), DashboardData.pctText(data.sp500Chg));
+
+        hLine(canvas, R_L, 263.5f, R_R, 263.5f, 1f, HAIR);
+
+        // ---- bitcoin ----
+        drawLeft(canvas, R_L, 279f, "비트코인 시세 (24h 대비)", 16f, MID, false);
+        String kimpStr = data.kimpText();
+        rrect(canvas, 876f, 275f, 989f, 302f, 5f, 0, LINE, 1f);
+        drawCenter(canvas, 932f, 279f, kimpStr, 14f, INK, false);
+        drawMetricCard(canvas, R_L, 741f, 306f, 13f, 28f, 14f, 15f, "업비트 BTC/KRW",
+                data.upbitText(), DashboardData.pctText(data.upbitChg));
+        drawMetricCard(canvas, 754f, 989f, 306f, 13f, 28f, 14f, 15f, "바이낸스 BTC/USDT",
+                data.binanceText(), DashboardData.pctText(data.binanceChg));
+
+        hLine(canvas, R_L, 412.5f, R_R, 412.5f, 1f, HAIR);
+
+        // ---- crypto fear & greed ----
+        drawLeft(canvas, R_L, 425f, "크립토 공포 · 탐욕 (0~100)", 16f, MID, false);
+        drawRight(canvas, R_R, 425f, data.fngYesterdayText(), 16f, MID, false);
+        rrect(canvas, R_L, 451f, 989f, 530f, 8f, 0, LINE, 2f);
+        drawLeft(canvas, 524f, 470f, data.fngNowNumText(), 36f, INK, true);
+        if (data.hasFng) {
+            drawLeft(canvas, 580f, 482f, data.fngLabelText(), 19f, INK, true);
+        }
+
+        // gauge frame 712..969 x 477..498 (square corners)
+        float gx1 = 712f;
+        float gy1 = 477f;
+        float gx2 = 969f;
+        float gy2 = 498f;
+        strokeRect(canvas, gx1, gy1, gx2, gy2, 2f, LINE);
+        float midX = (gx1 + gx2) / 2f;
+        vLine(canvas, midX + 0.5f, gy1 + 2f, gy2 - 2f, 1f, MID);
+        if (data.hasFng) {
+            float pctNow = Math.max(0f, Math.min(100f, data.fngNow));
+            float fillX = gx1 + 2f + (gx2 - gx1 - 4f) * pctNow / 100f;
+            rect.set(gx1 + 2f, gy1 + 2f, fillX, gy2 - 2f);
+            fill.setColor(INK);
+            canvas.drawRect(rect, fill);
+        }
+        drawLeft(canvas, gx1, 503f, "0", 13f, MID, false);
+        drawCenter(canvas, midX + 0.5f, 503f, "50", 13f, MID, false);
+        drawRight(canvas, gx2 - 1f, 503f, "100", 13f, MID, false);
+
+        hLine(canvas, R_L, 545.5f, R_R, 545.5f, 1f, HAIR);
+
+        // ---- 500-day rule ----
+        int year = Calendar.getInstance().get(Calendar.YEAR);
+        int month = Calendar.getInstance().get(Calendar.MONTH) + 1;
+        int day = Calendar.getInstance().get(Calendar.DAY_OF_MONTH);
+        int days = DashboardData.daysSinceBase(year, month, day);
+        drawLeft(canvas, R_L, 558f, data.baseHeadText(days), 16f, MID, false);
+        rrect(canvas, R_L, 584f, 989f, 727f, 8f, 0, LINE, 2f);
+        drawLeft(canvas, 524f, 600f, "기준 대비 현재", 14f, MID, false);
+        drawLeft(canvas, 524f, 624f, data.baseNowText(), 18f, INK, true);
+        drawRight(canvas, 970f, 600f, data.basePctText(), 30f, INK, true);
+        drawRight(canvas, 969f, 640f, data.baseSubText(), 14f, MID, false);
+        hLine(canvas, 524f, 686.5f, 970f, 686.5f, 1f, HAIR2);
+        drawLeft(canvas, 524f, 697f, DashboardData.FOOTER_NOTE, 15f, MID, false);
+    }
+
+    private void drawMetricCard(Canvas canvas, float x1, float x2, float by,
+                                float nameSize, float valueSize, float padLeft, float padRight,
                                 String name, String value, String pct) {
-        rrect(canvas, x1, by, x2, by + 82f, 8f, bg, LINE, 2f);
-        drawLeft(canvas, x1 + 16f, by + 12f, name, 16f, MID, false);
-        drawRight(canvas, x2 - 16f, by + 9f, pct, 21f, INK, true);
-        drawLeft(canvas, x1 + 16f, by + 38f, value, 29f, INK, true);
+        strokeRrect(canvas, x1, by, x2, by + 91f, 8f, LINE, 2f);
+        drawLeft(canvas, x1 + padLeft, by + 14f, name, nameSize, MID, false);
+        drawRight(canvas, x2 - padRight, by + 9f, pct, 21f, INK, true);
+        drawLeft(canvas, x1 + padLeft, by + 44f, value, valueSize, INK, true);
     }
 
     // ------------------------------------------------------- weather icon
@@ -427,17 +476,17 @@ public class DashboardView extends View {
         }
     }
 
+    /** Sun: ring (3px stroke) with 8 rays from r+7 to r+14 (v2.0 outline style). */
     private void drawSun(Canvas canvas, float cx, float cy, float r) {
-        fill.setColor(INK);
-        canvas.drawCircle(cx, cy, r, fill);
         stroke.setColor(INK);
         stroke.setStrokeWidth(3f);
+        canvas.drawCircle(cx, cy, r, stroke);
         for (int ang = 0; ang < 360; ang += 45) {
             double rad = Math.toRadians(ang);
             float cos = (float) Math.cos(rad);
             float sin = (float) Math.sin(rad);
-            canvas.drawLine(cx + cos * (r + 5f), cy + sin * (r + 5f),
-                    cx + cos * (r + 11f), cy + sin * (r + 11f), stroke);
+            canvas.drawLine(cx + cos * (r + 7f), cy + sin * (r + 7f),
+                    cx + cos * (r + 14f), cy + sin * (r + 14f), stroke);
         }
     }
 
@@ -466,7 +515,7 @@ public class DashboardView extends View {
         text.setTypeface(Typeface.DEFAULT);
     }
 
-    /** yTop is the ascender line, like PIL's ImageDraw default anchor: baseline = yTop + size. */
+    /** yTop is the ascender line: baseline = yTop + size. */
     private void drawLeft(Canvas canvas, float x, float yTop, String s, float size, int color, boolean bold) {
         prepareText(size, color, bold);
         canvas.drawText(s, x, yTop + size, text);
@@ -537,13 +586,15 @@ public class DashboardView extends View {
         if (event.getAction() == MotionEvent.ACTION_UP) {
             float vx = (event.getX() - offX) / scale;
             float vy = (event.getY() - offY) / scale;
-            if (vx >= RIGHT_X - 110f && vx <= RIGHT_X && vy >= 34f && vy <= 86f) {
+            // 새로고침 button 878..988 x 36..86
+            if (vx >= BTN_X1 && vx <= BTN_X2 && vy >= BTN_Y1 && vy <= BTN_Y2) {
                 if (listener != null) {
                     listener.onRefreshTap();
                 }
                 return true;
             }
-            if (vx >= OUT_L && vx <= 480f && vy >= 14f && vy <= 108f) {
+            // date / subtitle area of the header -> settings dialog
+            if (vx >= OUT_L && vx <= 760f && vy >= OUT_T && vy <= HEAD_LINE_Y) {
                 if (listener != null) {
                     listener.onTitleTap();
                 }
